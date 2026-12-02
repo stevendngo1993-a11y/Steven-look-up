@@ -1,16 +1,16 @@
-const CACHE_NAME = 'steven-vocab-ios-v1.6.0';
+const CACHE_NAME = 'steven-vocab-ios-v1.6.1';
 const APP_SHELL = [
   './',
   './index.html',
   './styles.css',
   './manifest.webmanifest',
-  './js/store.js',
-  './js/gist-sync.js',
-  './js/ai-services.js',
-  './js/app.js',
-  './icons/apple-touch-icon.png',
-  './icons/icon-192.png',
-  './icons/icon-512.png',
+  './store.js',
+  './gist-sync.js',
+  './ai-services.js',
+  './app.js',
+  './apple-touch-icon.png',
+  './icon-192.png',
+  './icon-512.png',
 ];
 
 self.addEventListener('install', (event) => {
