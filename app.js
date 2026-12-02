@@ -106,6 +106,9 @@ let sheetAudioUrl = '';
 
 // Sync state
 let isSyncing = false;
+let syncStatusMsg = '';
+let syncStatusOk = true;
+let showTokenPlain = true;
 let autoSyncTimer = null;
 let toastTimer = null;
 
@@ -333,22 +336,37 @@ async function runSyncNow({ silent = false, token = undefined, gistId = undefine
 
   isSyncing = true;
   topSyncBtn.classList.add('spinning');
+  if (activeTab === 'sync') {
+    const btn = document.getElementById('saveAndSyncBtn');
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = 'Syncing…';
+    }
+  }
+  let res = { ok: false, error: 'Sync failed.' };
   try {
-    const res = await syncWithGitHubGist({ token: effectiveToken, gistId });
+    res = await syncWithGitHubGist({ token: effectiveToken, gistId });
     refreshLocalState();
-    renderActiveView();
     if (res.ok) {
-      if (!silent) {
-        const extra = res.addedFromRemote > 0 ? ` (+${res.addedFromRemote} new)` : '';
-        showToast(`Synced ${res.wordCount} words ✓${extra}`);
-      }
-    } else if (!silent) {
-      showToast(res.error || 'Sync failed', 3400);
+      const extra = res.addedFromRemote > 0 ? ` (+${res.addedFromRemote} new)` : '';
+      syncStatusOk = true;
+      syncStatusMsg = `Synced ${res.wordCount} words ✓${extra}`;
+      if (!silent) showToast(syncStatusMsg);
+    } else {
+      syncStatusOk = false;
+      syncStatusMsg = res.error || 'Sync failed.';
+      if (!silent) showToast(syncStatusMsg, 3800);
     }
     return res;
+  } catch (err) {
+    syncStatusOk = false;
+    syncStatusMsg = err?.message || 'Network error while syncing with GitHub.';
+    if (!silent) showToast(syncStatusMsg, 3800);
+    return { ok: false, error: syncStatusMsg };
   } finally {
     isSyncing = false;
     topSyncBtn.classList.remove('spinning');
+    renderActiveView();
   }
 }
 
@@ -1511,24 +1529,51 @@ function renderSyncView() {
         Paste the exact same GitHub Personal Access Token (<code>gist</code> scope) you used in the Chrome Extension. Your Gist is auto-discovered and stays 100% private. API keys are never uploaded.
       </div>
       <div class="field-group">
-        <label for="syncTokenInput" class="field-label">GitHub Token (gist scope)</label>
-        <input id="syncTokenInput" type="password" class="ios-input" value="${escapeHtml(settings.gistToken || '')}" placeholder="ghp_… or github_pat_…" autocomplete="off" />
+        <label for="syncTokenInput" class="field-label">GitHub Token (<code>gist</code> scope)</label>
+        <div class="inline-field">
+          <input
+            id="syncTokenInput"
+            type="${showTokenPlain ? 'text' : 'password'}"
+            class="ios-input"
+            value="${escapeHtml(settings.gistToken || '')}"
+            placeholder="ghp_… or github_pat_…"
+            autocomplete="off"
+            autocapitalize="none"
+            autocorrect="off"
+            spellcheck="false"
+            inputmode="text"
+          />
+          <button id="pasteTokenBtn" type="button" class="btn-outline-sm">Paste</button>
+          <button id="toggleTokenVisBtn" type="button" class="btn-outline-sm">${showTokenPlain ? 'Hide' : 'Show'}</button>
+        </div>
         <a href="https://github.com/settings/tokens/new?description=Steven-Look-up+Vocab+Sync&scopes=gist" target="_blank" rel="noopener noreferrer" style="font-size:12.5px;color:var(--accent-text);text-decoration:underline;">
           Create GitHub token with only “gist” scope →
         </a>
       </div>
       <div class="field-group">
         <label for="syncGistIdInput" class="field-label">Private Gist ID (optional — auto-detected)</label>
-        <input id="syncGistIdInput" type="text" class="ios-input" value="${escapeHtml(settings.gistId || '')}" placeholder="Leave blank to auto-find" autocomplete="off" />
+        <input
+          id="syncGistIdInput"
+          type="text"
+          class="ios-input"
+          value="${escapeHtml(settings.gistId || '')}"
+          placeholder="Leave blank to auto-find"
+          autocomplete="off"
+          autocapitalize="none"
+          autocorrect="off"
+          spellcheck="false"
+        />
       </div>
       <label class="toggle-row">
         <span>Auto-sync on changes &amp; launch</span>
         <input id="syncAutoToggle" type="checkbox" ${settings.autoSync !== false ? 'checked' : ''} style="width:20px;height:20px;accent-color:var(--accent);" />
       </label>
       ${
-        meta?.syncedAt
-          ? `<div class="block-vi" style="font-size:12.5px;font-weight:600;">Last synced ${new Date(meta.syncedAt).toLocaleString()} • ${meta.wordCount} words</div>`
-          : ''
+        syncStatusMsg
+          ? `<div class="${syncStatusOk ? 'block-vi' : 'fc-type-feedback miss'}" style="font-size:12.5px;font-weight:650;">${escapeHtml(syncStatusMsg)}</div>`
+          : meta?.syncedAt
+            ? `<div class="block-vi" style="font-size:12.5px;font-weight:600;">Last synced ${new Date(meta.syncedAt).toLocaleString()} • ${meta.wordCount} words</div>`
+            : ''
       }
       <button id="saveAndSyncBtn" type="button" class="btn-primary-lg" ${isSyncing ? 'disabled' : ''}>
         ${isSyncing ? 'Syncing…' : '⇄ Save & Sync Now'}
@@ -1581,23 +1626,23 @@ function renderSyncView() {
 
       <div class="field-group">
         <label for="setOpenAiKey" class="field-label">OpenAI API Key (Coach + US TTS)</label>
-        <input id="setOpenAiKey" type="password" class="ios-input" value="${escapeHtml(settings.openaiApiKey || '')}" placeholder="sk-…" autocomplete="off" />
+        <input id="setOpenAiKey" type="text" class="ios-input" value="${escapeHtml(settings.openaiApiKey || '')}" placeholder="sk-…" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" />
       </div>
       <div class="field-group">
         <label for="setGroqKey" class="field-label">Groq API Key (Coach + Orpheus US TTS)</label>
-        <input id="setGroqKey" type="password" class="ios-input" value="${escapeHtml(settings.groqApiKey || '')}" placeholder="gsk_…" autocomplete="off" />
+        <input id="setGroqKey" type="text" class="ios-input" value="${escapeHtml(settings.groqApiKey || '')}" placeholder="gsk_…" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" />
       </div>
       <div class="field-group">
         <label for="setElevenKey" class="field-label">ElevenLabs API Key (US Voices)</label>
-        <input id="setElevenKey" type="password" class="ios-input" value="${escapeHtml(settings.elevenlabsApiKey || '')}" placeholder="sk_…" autocomplete="off" />
+        <input id="setElevenKey" type="text" class="ios-input" value="${escapeHtml(settings.elevenlabsApiKey || '')}" placeholder="sk_…" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" />
       </div>
       <div class="field-group">
         <label for="setGeminiKey" class="field-label">Gemini API Key (Coach)</label>
-        <input id="setGeminiKey" type="password" class="ios-input" value="${escapeHtml(settings.geminiApiKey || '')}" placeholder="AIza…" autocomplete="off" />
+        <input id="setGeminiKey" type="text" class="ios-input" value="${escapeHtml(settings.geminiApiKey || '')}" placeholder="AIza…" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" />
       </div>
       <div class="field-group">
         <label for="setGrokKey" class="field-label">xAI Grok API Key (Coach)</label>
-        <input id="setGrokKey" type="password" class="ios-input" value="${escapeHtml(settings.grokApiKey || '')}" placeholder="xai-…" autocomplete="off" />
+        <input id="setGrokKey" type="text" class="ios-input" value="${escapeHtml(settings.grokApiKey || '')}" placeholder="xai-…" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" />
       </div>
       <button id="saveAiSettingsBtn" type="button" class="btn-secondary-lg">Save AI &amp; Voice Settings</button>
     </div>
@@ -1629,12 +1674,50 @@ function renderSyncView() {
     </div>
   `;
 
+  const syncTokenInput = document.getElementById('syncTokenInput');
+  const syncGistIdInput = document.getElementById('syncGistIdInput');
+
+  // Persist typed/pasted token immediately so switching apps on iPhone never loses it
+  syncTokenInput?.addEventListener('change', () => {
+    settings = updateSettings({ gistToken: syncTokenInput.value.trim() });
+  });
+  syncGistIdInput?.addEventListener('change', () => {
+    settings = updateSettings({ gistId: syncGistIdInput.value.trim() });
+  });
+
+  document.getElementById('pasteTokenBtn')?.addEventListener('click', async () => {
+    try {
+      const clip = await navigator.clipboard?.readText?.();
+      if (clip && clip.trim()) {
+        syncTokenInput.value = clip.trim();
+        settings = updateSettings({ gistToken: clip.trim() });
+        showToast('Pasted token ✓ — tap Save & Sync Now');
+      } else {
+        syncTokenInput?.focus();
+        showToast('Clipboard is empty — tap inside the box and paste');
+      }
+    } catch {
+      syncTokenInput?.focus();
+      showToast('Tap inside the token box and choose Paste');
+    }
+  });
+
+  document.getElementById('toggleTokenVisBtn')?.addEventListener('click', () => {
+    if (syncTokenInput) {
+      settings = updateSettings({ gistToken: syncTokenInput.value.trim() });
+    }
+    showTokenPlain = !showTokenPlain;
+    renderSyncView();
+  });
+
   document.getElementById('saveAndSyncBtn')?.addEventListener('click', async () => {
-    const token = document.getElementById('syncTokenInput').value.trim();
-    const gistId = document.getElementById('syncGistIdInput').value.trim();
-    const autoSync = Boolean(document.getElementById('syncAutoToggle').checked);
+    const token = (syncTokenInput?.value || '').replace(/\s+/g, '').trim();
+    const gistId = (syncGistIdInput?.value || '').trim();
+    const autoSync = Boolean(document.getElementById('syncAutoToggle')?.checked);
     settings = updateSettings({ gistToken: token, gistId, autoSync });
     if (!token) {
+      syncStatusOk = true;
+      syncStatusMsg = 'Disconnected GitHub Gist sync.';
       showToast('Disconnected GitHub Gist sync');
       updateHeaderChrome();
       renderSyncView();
@@ -1855,14 +1938,22 @@ tabButtons.forEach((btn) => {
 topSyncBtn.addEventListener('click', () => runSyncNow({ silent: false }));
 
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible' && settings.gistToken && settings.autoSync) {
+  if (
+    document.visibilityState === 'visible' &&
+    activeTab !== 'sync' &&
+    settings.gistToken &&
+    settings.autoSync
+  ) {
     runSyncNow({ silent: true });
   }
 });
 
-// Register offline Service Worker
+// Register offline Service Worker and check for updates
 if ('serviceWorker' in navigator && /^https?:$/i.test(window.location.protocol)) {
-  navigator.serviceWorker.register('./sw.js').catch(() => {});
+  navigator.serviceWorker
+    .register('./sw.js')
+    .then((reg) => reg.update?.())
+    .catch(() => {});
 }
 
 // Initial boot

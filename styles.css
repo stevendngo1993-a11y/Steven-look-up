@@ -1055,6 +1055,10 @@ body.theme-dark .mastery-mastered {
   color: var(--text);
   font-size: 16px; /* Prevents iOS Safari auto-zoom on focus! */
   outline: none;
+  -webkit-user-select: text;
+  user-select: text;
+  -webkit-appearance: none;
+  appearance: none;
 }
 
 .ios-textarea {
