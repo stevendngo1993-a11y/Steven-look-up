@@ -1,0 +1,25 @@
+{
+  "name": "Steven-Look-up — Vocabulary Coach",
+  "short_name": "Steven Vocab",
+  "description": "Active English-Vietnamese vocabulary trainer synced privately with your Steven-Look-up Chrome extension.",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#faf8f5",
+  "theme_color": "#faf8f5",
+  "icons": [
+    {
+      "src": "icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}
