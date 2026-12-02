@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, maximum-scale=1.0, user-scalable=no" />
+  <title>Steven Vocab — Active Vocabulary Coach</title>
+  <meta name="description" content="Practice your Steven-Look-up vocabulary on iPhone with Daily Focus 3, Active Recall Flashcards, AI Sentence Coach, and Private GitHub Gist sync." />
+
+  <!-- iOS Standalone PWA Meta -->
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="Steven Vocab" />
+  <meta name="theme-color" content="#faf8f5" id="themeColorMeta" />
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png" />
+  <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png" />
+  <link rel="manifest" href="manifest.webmanifest" />
+
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Frosted Top Navigation Bar -->
+    <header class="ios-topbar">
+      <div class="topbar-left">
+        <img src="icons/apple-touch-icon.png" alt="Steven Vocab" class="app-icon-sm" />
+        <div class="topbar-titles">
+          <h1 id="topbarTitle" class="topbar-title">Today</h1>
+          <div id="topbarSub" class="topbar-sub">Steven-Look-up Sync</div>
+        </div>
+      </div>
+      <div class="topbar-right">
+        <span id="streakBadge" class="streak-chip hidden" title="Daily study streak">🔥 0d</span>
+        <button id="topSyncBtn" type="button" class="top-icon-btn" aria-label="Sync with Chrome Extension" title="Sync now">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="23 4 23 10 17 10"></polyline>
+            <polyline points="1 20 1 14 7 14"></polyline>
+            <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"></path>
+          </svg>
+        </button>
+        <button id="topAddBtn" type="button" class="top-icon-btn primary" aria-label="Add new word" title="Add word">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+            <line x1="12" y1="5" x2="12" y2="19"></line>
+            <line x1="5" y1="12" x2="19" y2="12"></line>
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- Scrollable Main Content Views -->
+    <main class="app-content">
+      <section id="viewToday" class="tab-view active" aria-label="Today"></section>
+      <section id="viewPractice" class="tab-view" aria-label="Practice"></section>
+      <section id="viewVocab" class="tab-view" aria-label="Vocabulary"></section>
+      <section id="viewSync" class="tab-view" aria-label="Sync and Settings"></section>
+    </main>
+
+    <!-- Frosted Native-Style iOS Bottom Tab Bar -->
+    <nav class="ios-tabbar" role="tablist" aria-label="Main navigation">
+      <button type="button" class="tabbar-item active" data-tab="today" role="tab" aria-selected="true">
+        <span class="tabbar-icon">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="9"></circle>
+            <circle cx="12" cy="12" r="4"></circle>
+            <circle cx="12" cy="12" r="1"></circle>
+          </svg>
+        </span>
+        <span class="tabbar-label">Today</span>
+      </button>
+
+      <button type="button" class="tabbar-item" data-tab="practice" role="tab" aria-selected="false">
+        <span class="tabbar-icon">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon>
+          </svg>
+          <span id="practiceTabBadge" class="tabbar-badge hidden">0</span>
+        </span>
+        <span class="tabbar-label">Practice</span>
+      </button>
+
+      <button type="button" class="tabbar-item" data-tab="vocab" role="tab" aria-selected="false">
+        <span class="tabbar-icon">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"></path>
+            <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"></path>
+          </svg>
+        </span>
+        <span class="tabbar-label">Vocab</span>
+      </button>
+
+      <button type="button" class="tabbar-item" data-tab="sync" role="tab" aria-selected="false">
+        <span class="tabbar-icon">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="3"></circle>
+            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+          </svg>
+        </span>
+        <span class="tabbar-label">Sync</span>
+      </button>
+    </nav>
+  </div>
+
+  <!-- Slide-Up iOS Bottom Sheet: Add / Edit Word -->
+  <div id="wordSheetBackdrop" class="sheet-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="wordSheetTitle">
+    <form id="wordSheetForm" class="ios-sheet">
+      <div class="sheet-handle"></div>
+      <div class="sheet-header">
+        <h2 id="wordSheetTitle" class="sheet-title">Add Word</h2>
+        <button id="closeWordSheetBtn" type="button" class="sheet-close" aria-label="Close">✕</button>
+      </div>
+      <div class="sheet-body">
+        <div class="field-group">
+          <label for="sheetWordInput" class="field-label">Word or Phrase *</label>
+          <div class="inline-field">
+            <input id="sheetWordInput" type="text" class="ios-input" required placeholder="e.g. resilient" autocomplete="off" />
+            <button id="sheetAutoFillBtn" type="button" class="btn-outline-sm">Auto-fill</button>
+          </div>
+        </div>
+        <div class="two-col">
+          <div class="field-group">
+            <label for="sheetPhoneticInput" class="field-label">Phonetic (IPA)</label>
+            <input id="sheetPhoneticInput" type="text" class="ios-input" placeholder="/rɪˈzɪljənt/" />
+          </div>
+          <div class="field-group">
+            <label for="sheetPosInput" class="field-label">Part of Speech</label>
+            <input id="sheetPosInput" type="text" class="ios-input" placeholder="adjective" />
+          </div>
+        </div>
+        <div class="field-group">
+          <label for="sheetViInput" class="field-label">Vietnamese Meaning</label>
+          <input id="sheetViInput" type="text" class="ios-input" placeholder="kiên cường, mau hồi phục" />
+        </div>
+        <div class="field-group">
+          <label for="sheetDefInput" class="field-label">English Definition</label>
+          <textarea id="sheetDefInput" class="ios-textarea" rows="2" placeholder="Simple everyday English definition…"></textarea>
+        </div>
+        <div class="field-group">
+          <label for="sheetContextInput" class="field-label">Context Sentence</label>
+          <textarea id="sheetContextInput" class="ios-textarea" rows="2" placeholder="Where did you hear or read this word?"></textarea>
+        </div>
+        <div class="field-group">
+          <label for="sheetTagsInput" class="field-label">Everyday Situations</label>
+          <div id="sheetTagChips" class="chip-wrap"></div>
+          <input id="sheetTagsInput" type="text" class="ios-input" placeholder="Work, Daily Talk, Movies, Writing, Tech…" />
+        </div>
+        <div class="field-group">
+          <label for="sheetNotesInput" class="field-label">Memory Hook / Personal Note</label>
+          <textarea id="sheetNotesInput" class="ios-textarea" rows="2" placeholder="A vivid personal clue to remember it…"></textarea>
+        </div>
+      </div>
+      <div class="sheet-footer">
+        <button id="deleteWordSheetBtn" type="button" class="btn-danger-ghost hidden">Delete</button>
+        <button type="submit" class="btn-primary-lg">Save Word</button>
+      </div>
+    </form>
+  </div>
+
+  <!-- Hidden file input for manual JSON import -->
+  <input id="importJsonInput" type="file" accept=".json,application/json" class="hidden" />
+
+  <!-- Floating Pill Toast -->
+  <div id="toast" class="ios-toast hidden" role="status" aria-live="polite"></div>
+
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>
