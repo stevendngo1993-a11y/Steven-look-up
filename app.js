@@ -1,7 +1,10 @@
 import {
+  COLLECTION_SUGGESTED_TAGS,
   SITUATION_TAGS,
   computeNextSrsState,
+  deleteCollection,
   deleteWord,
+  getCollections,
   getDailyFocus,
   getSettings,
   getStudyStats,
@@ -13,7 +16,9 @@ import {
   markWordUsedToday,
   normalizeTags,
   recordReview,
+  saveCollection,
   saveWord,
+  updateCollection,
   updateSettings,
   updateWord,
   updateWordMastery,
@@ -51,10 +56,24 @@ const sheetPosInput = document.getElementById('sheetPosInput');
 const sheetViInput = document.getElementById('sheetViInput');
 const sheetDefInput = document.getElementById('sheetDefInput');
 const sheetContextInput = document.getElementById('sheetContextInput');
+const sheetCollectionSelect = document.getElementById('sheetCollectionSelect');
+const sheetNewCollectionBtn = document.getElementById('sheetNewCollectionBtn');
 const sheetTagChips = document.getElementById('sheetTagChips');
 const sheetTagsInput = document.getElementById('sheetTagsInput');
 const sheetNotesInput = document.getElementById('sheetNotesInput');
 const deleteWordSheetBtn = document.getElementById('deleteWordSheetBtn');
+
+const collectionSheetBackdrop = document.getElementById('collectionSheetBackdrop');
+const collectionSheetForm = document.getElementById('collectionSheetForm');
+const collectionSheetTitle = document.getElementById('collectionSheetTitle');
+const closeCollectionSheetBtn = document.getElementById('closeCollectionSheetBtn');
+const colSheetTypeBook = document.getElementById('colSheetTypeBook');
+const colSheetTypeAlbum = document.getElementById('colSheetTypeAlbum');
+const colSheetNameInput = document.getElementById('colSheetNameInput');
+const colSheetTagChips = document.getElementById('colSheetTagChips');
+const colSheetTagsInput = document.getElementById('colSheetTagsInput');
+const colSheetNotesInput = document.getElementById('colSheetNotesInput');
+const deleteCollectionSheetBtn = document.getElementById('deleteCollectionSheetBtn');
 
 const importJsonInput = document.getElementById('importJsonInput');
 const toastEl = document.getElementById('toast');
@@ -68,6 +87,7 @@ const FLASHCARD_MODES = [
 
 let settings = getSettings();
 let vocabulary = getVocabulary();
+let collections = getCollections();
 let dailyFocus = getDailyFocus(vocabulary, false);
 
 let activeTab = 'today'; // 'today' | 'practice' | 'vocab' | 'sync'
@@ -78,9 +98,12 @@ let vocabSearch = '';
 let vocabSort = 'newest';
 let vocabFilter = 'all';
 let vocabTag = '';
+let vocabCollectionId = ''; // '' | '__unassigned__' | col.id
+let vocabCollectionTag = '';
 
 // Flashcards state
 let deckMode = 'due'; // 'due' | 'unmastered' | 'all'
+let fcCollectionId = ''; // '' | '__unassigned__' | col.id
 let flashcardMode = 'en-vi';
 let deck = [];
 let deckIndex = 0;
@@ -103,6 +126,9 @@ let coachError = '';
 // Sheet state
 let editingWordId = null;
 let sheetAudioUrl = '';
+let editingCollectionId = null;
+let colSheetType = 'book';
+let onColSheetSaved = null;
 
 // Sync state
 let isSyncing = false;
@@ -308,9 +334,19 @@ function renderExplanationBlocks(item) {
 
 /* ---------------- Data Refresh & Auto Sync ---------------- */
 
+function getCollectionById(id) {
+  if (!id) return null;
+  return collections.find((c) => c.id === id) || null;
+}
+
+function collectionIcon(type) {
+  return type === 'album' ? '🗂️' : '📖';
+}
+
 function refreshLocalState() {
   settings = getSettings();
   vocabulary = getVocabulary();
+  collections = getCollections();
   dailyFocus = getDailyFocus(vocabulary, false);
   updateHeaderChrome();
 }
@@ -604,11 +640,25 @@ function resetCardInput() {
 }
 
 function buildDeck(shuffle = false) {
+  if (
+    fcCollectionId &&
+    fcCollectionId !== '__unassigned__' &&
+    !getCollectionById(fcCollectionId)
+  ) {
+    fcCollectionId = '';
+  }
   const now = Date.now();
+  let base = vocabulary;
+  if (fcCollectionId === '__unassigned__') {
+    base = vocabulary.filter((w) => !w.collectionId || !getCollectionById(w.collectionId));
+  } else if (fcCollectionId) {
+    base = vocabulary.filter((w) => w.collectionId === fcCollectionId);
+  }
+
   let pool;
-  if (deckMode === 'due') pool = vocabulary.filter((w) => isWordDue(w, now));
-  else if (deckMode === 'unmastered') pool = vocabulary.filter((w) => w.mastery !== 'mastered');
-  else pool = [...vocabulary];
+  if (deckMode === 'due') pool = base.filter((w) => isWordDue(w, now));
+  else if (deckMode === 'unmastered') pool = base.filter((w) => w.mastery !== 'mastered');
+  else pool = [...base];
 
   deck = [...pool];
   if (shuffle) {
@@ -689,6 +739,38 @@ function bindPracticeSubSwitch() {
 function renderFlashcardsInsidePractice(segHtml) {
   const curModeObj = FLASHCARD_MODES.find((m) => m.id === flashcardMode) || FLASHCARD_MODES[0];
 
+  const colSelectHtml =
+    collections.length > 0
+      ? (() => {
+          const colIds = new Set(collections.map((c) => c.id));
+          const counts = new Map();
+          let unassigned = 0;
+          for (const w of vocabulary) {
+            if (w.collectionId && colIds.has(w.collectionId)) {
+              counts.set(w.collectionId, (counts.get(w.collectionId) || 0) + 1);
+            } else {
+              unassigned += 1;
+            }
+          }
+          return `
+            <select id="fcCollectionSelect" class="ios-select" style="width:100%;font-size:14px;" aria-label="Filter flashcards by Book or Album">
+              <option value="">📚 All Books &amp; Albums (${vocabulary.length})</option>
+              ${collections
+                .map(
+                  (c) =>
+                    `<option value="${escapeHtml(c.id)}" ${fcCollectionId === c.id ? 'selected' : ''}>${collectionIcon(c.type)} ${escapeHtml(c.name)} (${counts.get(c.id) || 0})</option>`
+                )
+                .join('')}
+              ${
+                unassigned > 0
+                  ? `<option value="__unassigned__" ${fcCollectionId === '__unassigned__' ? 'selected' : ''}>📝 Unassigned (${unassigned})</option>`
+                  : ''
+              }
+            </select>
+          `;
+        })()
+      : '';
+
   const toolbarHtml = `
     <div class="fc-toolbar">
       <div style="display:flex;gap:5px;">
@@ -701,6 +783,7 @@ function renderFlashcardsInsidePractice(segHtml) {
         <button type="button" id="fcShuffleBtn" class="btn-pill-sm">Shuffle</button>
       </div>
     </div>
+    ${colSelectHtml}
   `;
 
   if (deck.length === 0) {
@@ -1005,6 +1088,11 @@ function bindFlashcardToolbar() {
     renderPracticeView();
     showToast('Shuffled deck');
   });
+  document.getElementById('fcCollectionSelect')?.addEventListener('change', (e) => {
+    fcCollectionId = e.target.value || '';
+    buildDeck(false);
+    renderPracticeView();
+  });
 }
 
 function getCoachTargets() {
@@ -1293,12 +1381,74 @@ function renderCoachInsidePractice(segHtml) {
 
 /* ---------------- Tab 3: Vocabulary List ---------------- */
 
+function getScopedVocabForView() {
+  if (vocabCollectionId === '__unassigned__') {
+    return vocabulary.filter((w) => !w.collectionId || !getCollectionById(w.collectionId));
+  }
+  if (vocabCollectionId) {
+    return vocabulary.filter((w) => w.collectionId === vocabCollectionId);
+  }
+  if (vocabCollectionTag) {
+    const matchIds = new Set(
+      collections
+        .filter((c) => normalizeTags(c.tags).includes(vocabCollectionTag))
+        .map((c) => c.id)
+    );
+    return vocabulary.filter((w) => w.collectionId && matchIds.has(w.collectionId));
+  }
+  return vocabulary;
+}
+
 function renderVocabView() {
+  if (
+    vocabCollectionId &&
+    vocabCollectionId !== '__unassigned__' &&
+    !getCollectionById(vocabCollectionId)
+  ) {
+    vocabCollectionId = '';
+  }
+
+  // Build Books & Albums metadata
+  const colIdsSet = new Set(collections.map((c) => c.id));
+  const countsByCol = new Map();
+  let unassignedCount = 0;
+  for (const w of vocabulary) {
+    if (w.collectionId && colIdsSet.has(w.collectionId)) {
+      countsByCol.set(w.collectionId, (countsByCol.get(w.collectionId) || 0) + 1);
+    } else {
+      unassignedCount += 1;
+    }
+  }
+
+  const colTagCounts = new Map();
+  for (const c of collections) {
+    for (const tag of normalizeTags(c.tags)) {
+      colTagCounts.set(tag, (colTagCounts.get(tag) || 0) + 1);
+    }
+  }
+  if (vocabCollectionTag && !colTagCounts.has(vocabCollectionTag)) {
+    vocabCollectionTag = '';
+  }
+  const orderedColTags = [
+    ...COLLECTION_SUGGESTED_TAGS.filter((t) => colTagCounts.has(t)),
+    ...Array.from(colTagCounts.keys())
+      .filter((t) => !COLLECTION_SUGGESTED_TAGS.includes(t))
+      .sort((a, b) => a.localeCompare(b)),
+  ];
+  const visibleCols = vocabCollectionTag
+    ? collections.filter((c) => normalizeTags(c.tags).includes(vocabCollectionTag))
+    : collections;
+  const activeCol =
+    vocabCollectionId && vocabCollectionId !== '__unassigned__'
+      ? getCollectionById(vocabCollectionId)
+      : null;
+
+  const scoped = getScopedVocabForView();
   const now = Date.now();
-  const counts = { all: vocabulary.length, due: 0, new: 0, learning: 0, active: 0, mastered: 0, tricky: 0 };
+  const counts = { all: scoped.length, due: 0, new: 0, learning: 0, active: 0, mastered: 0, tricky: 0 };
   const tagCounts = new Map();
 
-  for (const w of vocabulary) {
+  for (const w of scoped) {
     if (isWordDue(w, now)) counts.due += 1;
     if (isWordLeech(w)) counts.tricky += 1;
     if (w.mastery === 'learning') counts.learning += 1;
@@ -1309,7 +1459,7 @@ function renderVocabView() {
   }
 
   const q = vocabSearch.trim().toLowerCase();
-  const filtered = vocabulary
+  const filtered = scoped
     .filter((item) => {
       if (vocabFilter === 'due' && !isWordDue(item, now)) return false;
       if (vocabFilter === 'tricky' && !isWordLeech(item)) return false;
@@ -1318,12 +1468,15 @@ function renderVocabView() {
       }
       if (vocabTag && !normalizeTags(item.tags).includes(vocabTag)) return false;
       if (!q) return true;
+      const col = getCollectionById(item.collectionId);
       return (
         item.word.toLowerCase().includes(q) ||
         (item.vietnamese || '').toLowerCase().includes(q) ||
         (item.definition || '').toLowerCase().includes(q) ||
         (item.notes || '').toLowerCase().includes(q) ||
-        normalizeTags(item.tags).some((t) => t.toLowerCase().includes(q))
+        normalizeTags(item.tags).some((t) => t.toLowerCase().includes(q)) ||
+        (col && col.name.toLowerCase().includes(q)) ||
+        (col && normalizeTags(col.tags).some((t) => t.toLowerCase().includes(q)))
       );
     })
     .sort((a, b) => {
@@ -1343,17 +1496,116 @@ function renderVocabView() {
     ...Array.from(tagCounts.keys()).filter((t) => !SITUATION_TAGS.includes(t)),
   ];
 
+  const shelfHtml = `
+    <div class="card" style="gap:9px;padding:12px 14px;">
+      <div class="section-header">
+        <span class="section-title">📚 Books &amp; Albums${collections.length ? ` (${collections.length})` : ''}</span>
+        <button id="vocabNewColBtn" type="button" class="btn-pill-sm accent">+ Book / Album</button>
+      </div>
+      ${
+        orderedColTags.length > 0
+          ? `<div class="chip-scroll">
+              <button type="button" class="chip ${!vocabCollectionTag ? 'active' : ''}" data-ctag="">All Shelves</button>
+              ${orderedColTags
+                .map(
+                  (t) =>
+                    `<button type="button" class="chip ${vocabCollectionTag === t ? 'active' : ''}" data-ctag="${escapeHtml(t)}">#${escapeHtml(t)} (${colTagCounts.get(t)})</button>`
+                )
+                .join('')}
+            </div>`
+          : ''
+      }
+      ${
+        collections.length === 0
+          ? `<div style="font-size:12.5px;color:var(--text-muted);">
+              Organize words by <strong>📖 Books</strong> or <strong>🗂️ Albums / Shows</strong> — with independent tags for both books/albums and words.
+            </div>`
+          : `<div class="ios-col-row">
+              <button type="button" class="ios-col-card ${!vocabCollectionId ? 'active' : ''}" data-cid="">
+                <div class="ios-col-top">
+                  <span class="ios-col-name">📚 ${vocabCollectionTag ? `#${escapeHtml(vocabCollectionTag)}` : 'All Words'}</span>
+                  <span class="ios-col-count">${vocabCollectionTag ? scoped.length : vocabulary.length}</span>
+                </div>
+              </button>
+              ${visibleCols
+                .map((c) => {
+                  const tags = normalizeTags(c.tags);
+                  return `
+                    <button type="button" class="ios-col-card ${vocabCollectionId === c.id ? 'active' : ''}" data-cid="${escapeHtml(c.id)}">
+                      <div class="ios-col-top">
+                        <span class="ios-col-name">${collectionIcon(c.type)} ${escapeHtml(c.name)}</span>
+                        <span class="ios-col-count">${countsByCol.get(c.id) || 0}</span>
+                      </div>
+                      ${
+                        tags.length > 0
+                          ? `<div class="ios-col-tags">${tags
+                              .slice(0, 2)
+                              .map((t) => `<span class="ios-col-tag">#${escapeHtml(t)}</span>`)
+                              .join('')}${tags.length > 2 ? `<span class="ios-col-tag">+${tags.length - 2}</span>` : ''}</div>`
+                          : ''
+                      }
+                    </button>
+                  `;
+                })
+                .join('')}
+              ${
+                !vocabCollectionTag && unassignedCount > 0
+                  ? `<button type="button" class="ios-col-card ${vocabCollectionId === '__unassigned__' ? 'active' : ''}" data-cid="__unassigned__">
+                      <div class="ios-col-top">
+                        <span class="ios-col-name">📝 Unassigned</span>
+                        <span class="ios-col-count">${unassignedCount}</span>
+                      </div>
+                    </button>`
+                  : ''
+              }
+            </div>`
+      }
+      ${
+        activeCol
+          ? (() => {
+              const colTags = normalizeTags(activeCol.tags);
+              const wordCount = countsByCol.get(activeCol.id) || 0;
+              return `
+                <div class="block-sky" style="display:flex;flex-direction:column;gap:7px;">
+                  <div class="section-header" style="align-items:flex-start;">
+                    <div>
+                      <div style="font-size:14.5px;font-weight:800;color:var(--text);">${collectionIcon(activeCol.type)} ${escapeHtml(activeCol.name)} <span style="font-size:12px;font-weight:600;opacity:0.75;">(${wordCount})</span></div>
+                      ${activeCol.notes ? `<div style="font-size:12px;color:var(--text-muted);margin-top:2px;">${escapeHtml(activeCol.notes)}</div>` : ''}
+                    </div>
+                    <button type="button" id="vocabClearColBtn" class="btn-pill-sm">✕ All</button>
+                  </div>
+                  ${
+                    colTags.length > 0
+                      ? `<div class="chip-wrap">${colTags
+                          .map((t) => `<span class="ios-col-tag">#${escapeHtml(t)}</span>`)
+                          .join('')}</div>`
+                      : ''
+                  }
+                  <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                    <button type="button" id="vocabColFlashcardsBtn" class="btn-pill-sm accent">⚡ Flashcards</button>
+                    <button type="button" id="vocabColAddWordBtn" class="btn-pill-sm">+ Word</button>
+                    <button type="button" id="vocabColEditBtn" class="btn-pill-sm">Edit</button>
+                  </div>
+                </div>
+              `;
+            })()
+          : ''
+      }
+    </div>
+  `;
+
   const listHtml =
     vocabulary.length === 0
       ? `<div class="empty-card"><div class="empty-title">No saved words yet</div><div class="empty-desc">Sync from Chrome or tap <strong>+</strong> above to add words.</div></div>`
       : filtered.length === 0
-        ? `<div class="empty-card"><div class="empty-title">No matching words</div><div class="empty-desc">Try a different search or filter.</div></div>`
+        ? `<div class="empty-card"><div class="empty-title">${activeCol ? `No words in "${escapeHtml(activeCol.name)}"` : 'No matching words'}</div><div class="empty-desc">${activeCol ? 'Tap <strong>+ Word</strong> above to add words to this book/album, or edit existing words to assign them here.' : 'Try a different search, book/album, or tag filter.'}</div></div>`
         : filtered
             .map((item) => {
               const mastery = item.mastery || 'new';
               const used = Number(item.usedCount) || 0;
               const leech = isWordLeech(item);
               const tags = normalizeTags(item.tags);
+              const col = getCollectionById(item.collectionId);
               const userSents = Array.isArray(item.userSentences) ? item.userSentences : [];
               return `
                 <article class="card" data-wid="${escapeHtml(item.id)}">
@@ -1371,8 +1623,9 @@ function renderVocabView() {
                   </div>
 
                   ${
-                    leech || used > 0 || tags.length > 0
+                    col || leech || used > 0 || tags.length > 0
                       ? `<div class="chip-wrap">
+                          ${col ? `<button type="button" class="ios-col-badge" data-vact="filter-col" data-col-id="${escapeHtml(col.id)}">${collectionIcon(col.type)} ${escapeHtml(col.name)}</button>` : ''}
                           ${leech ? `<button type="button" class="btn-pill-sm" style="border-color:var(--danger-border);color:var(--danger-text);background:var(--danger-bg);" data-vact="hook">⚠ Tricky • Add hook</button>` : ''}
                           ${used > 0 ? `<span class="btn-pill-sm used" style="cursor:default;">Used ${used}×</span>` : ''}
                           ${tags.map((t) => `<span class="btn-pill-sm" style="cursor:default;">#${escapeHtml(t)}</span>`).join('')}
@@ -1408,8 +1661,10 @@ function renderVocabView() {
             .join('');
 
   viewVocab.innerHTML = `
+    ${shelfHtml}
+
     <div class="search-row">
-      <input id="vocabSearchInput" type="search" class="ios-input" value="${escapeHtml(vocabSearch)}" placeholder="Search words, meanings, tags…" />
+      <input id="vocabSearchInput" type="search" class="ios-input" value="${escapeHtml(vocabSearch)}" placeholder="Search words, books, albums, tags…" />
       <select id="vocabSortSelect" class="ios-select">
         <option value="newest" ${vocabSort === 'newest' ? 'selected' : ''}>Newest</option>
         <option value="due" ${vocabSort === 'due' ? 'selected' : ''}>Due First</option>
@@ -1435,7 +1690,7 @@ function renderVocabView() {
     ${
       orderedTags.length > 0
         ? `<div class="chip-scroll">
-            <button type="button" class="chip ${!vocabTag ? 'active' : ''}" data-vt="">All Topics</button>
+            <button type="button" class="chip ${!vocabTag ? 'active' : ''}" data-vt="">All Word Tags</button>
             ${orderedTags.map((t) => `<button type="button" class="chip ${vocabTag === t ? 'active' : ''}" data-vt="${escapeHtml(t)}">#${escapeHtml(t)} (${tagCounts.get(t)})</button>`).join('')}
           </div>`
         : ''
@@ -1445,6 +1700,50 @@ function renderVocabView() {
       ${listHtml}
     </div>
   `;
+
+  document.getElementById('vocabNewColBtn')?.addEventListener('click', () => {
+    openCollectionSheet(null);
+  });
+  document.getElementById('vocabClearColBtn')?.addEventListener('click', () => {
+    vocabCollectionId = '';
+    renderVocabView();
+  });
+  document.getElementById('vocabColEditBtn')?.addEventListener('click', () => {
+    const col = getCollectionById(vocabCollectionId);
+    if (col) openCollectionSheet(col);
+  });
+  document.getElementById('vocabColAddWordBtn')?.addEventListener('click', () => {
+    openWordSheet(null, false, vocabCollectionId);
+  });
+  document.getElementById('vocabColFlashcardsBtn')?.addEventListener('click', () => {
+    fcCollectionId = vocabCollectionId;
+    practiceSubTab = 'flashcards';
+    deckMode = 'all';
+    buildDeck(false);
+    switchTab('practice');
+  });
+
+  viewVocab.querySelectorAll('button[data-ctag]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const clicked = btn.dataset.ctag || '';
+      vocabCollectionTag = vocabCollectionTag === clicked ? '' : clicked;
+      if (vocabCollectionTag && vocabCollectionId) {
+        const cur = getCollectionById(vocabCollectionId);
+        if (!cur || !normalizeTags(cur.tags).includes(vocabCollectionTag)) {
+          vocabCollectionId = '';
+        }
+      }
+      renderVocabView();
+    });
+  });
+
+  viewVocab.querySelectorAll('button[data-cid]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const id = btn.dataset.cid || '';
+      vocabCollectionId = vocabCollectionId === id ? '' : id;
+      renderVocabView();
+    });
+  });
 
   const searchInp = document.getElementById('vocabSearchInput');
   searchInp?.addEventListener('input', () => {
@@ -1482,11 +1781,18 @@ function renderVocabView() {
     }
     const btn = e.target.closest('button[data-vact]');
     if (!btn) return;
+    const act = btn.dataset.vact;
+    if (act === 'filter-col') {
+      const colId = btn.dataset.colId || '';
+      vocabCollectionId = vocabCollectionId === colId ? '' : colId;
+      renderVocabView();
+      return;
+    }
+
     const card = btn.closest('article[data-wid]');
     const word = vocabulary.find((w) => w.id === card?.dataset.wid);
     if (!word) return;
 
-    const act = btn.dataset.vact;
     if (act === 'speak') {
       speakWord(word.word, word.audioUrl);
     } else if (act === 'mastery') {
@@ -1667,7 +1973,17 @@ function renderSyncView() {
           </select>
         </div>
       </div>
-      <div class="two-col">
+      <div class="field-group" style="margin-top:8px;">
+        <label for="setAiStyle" class="field-label">AI Coach Style / Level</label>
+        <select id="setAiStyle" class="ios-select" style="font-size:14px;">
+          <option value="everyday" ${(settings.aiStyle || 'everyday') === 'everyday' ? 'selected' : ''}>Everyday Spoken American</option>
+          <option value="intermediate" ${settings.aiStyle === 'intermediate' ? 'selected' : ''}>Intermediate Learner (B1–B2)</option>
+          <option value="advanced" ${settings.aiStyle === 'advanced' ? 'selected' : ''}>Advanced Nuance &amp; Idioms (C1–C2)</option>
+          <option value="business" ${settings.aiStyle === 'business' ? 'selected' : ''}>Work, Tech &amp; Business English</option>
+          <option value="ielts" ${settings.aiStyle === 'ielts' ? 'selected' : ''}>Academic &amp; IELTS Band 7.5+</option>
+        </select>
+      </div>
+      <div class="two-col" style="margin-top:10px;">
         <button id="exportJsonBtn" type="button" class="btn-secondary-lg">Export JSON</button>
         <button id="importJsonBtn" type="button" class="btn-secondary-lg">Import JSON</button>
       </div>
@@ -1749,9 +2065,20 @@ function renderSyncView() {
     showToast('Updated explanation order');
   });
 
+  document.getElementById('setAiStyle')?.addEventListener('change', (e) => {
+    settings = updateSettings({ aiStyle: e.target.value || 'everyday' });
+    showToast('Updated AI Coach style ✓');
+  });
+
   document.getElementById('exportJsonBtn')?.addEventListener('click', () => {
     const blob = new Blob(
-      [JSON.stringify({ version: '1.6.0', exportedAt: new Date().toISOString(), vocabulary }, null, 2)],
+      [
+        JSON.stringify(
+          { version: '1.8.0', exportedAt: new Date().toISOString(), collections, vocabulary },
+          null,
+          2
+        ),
+      ],
       { type: 'application/json' }
     );
     const url = URL.createObjectURL(blob);
@@ -1760,7 +2087,7 @@ function renderSyncView() {
     a.download = `steven-vocab-ios-${new Date().toISOString().slice(0, 10)}.json`;
     a.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
-    showToast(`Exported ${vocabulary.length} words`);
+    showToast(`Exported ${vocabulary.length} words & ${collections.length} books/albums`);
   });
 
   document.getElementById('importJsonBtn')?.addEventListener('click', () => {
@@ -1774,7 +2101,31 @@ importJsonInput.addEventListener('change', async () => {
   if (!file) return;
   try {
     const data = JSON.parse(await file.text());
-    const items = Array.isArray(data) ? data : Array.isArray(data?.vocabulary) ? data.vocabulary : [];
+    const idMap = new Map();
+    if (Array.isArray(data?.collections)) {
+      for (const col of data.collections) {
+        if (!col?.name) continue;
+        try {
+          const saved = saveCollection({
+            name: col.name,
+            type: col.type,
+            tags: col.tags,
+            notes: col.notes,
+          });
+          if (saved?.collection && col.id) idMap.set(col.id, saved.collection.id);
+        } catch {
+          // ignore malformed collection
+        }
+      }
+    }
+    let items = Array.isArray(data) ? data : Array.isArray(data?.vocabulary) ? data.vocabulary : [];
+    if (idMap.size > 0) {
+      items = items.map((w) =>
+        w?.collectionId && idMap.has(w.collectionId)
+          ? { ...w, collectionId: idMap.get(w.collectionId) }
+          : w
+      );
+    }
     const res = importVocabularyItems(items);
     refreshLocalState();
     renderActiveView();
@@ -1786,6 +2137,18 @@ importJsonInput.addEventListener('change', async () => {
 });
 
 /* ---------------- Add / Edit Word Bottom Sheet ---------------- */
+
+function populateSheetCollectionSelect(selectedId = '') {
+  if (!sheetCollectionSelect) return;
+  sheetCollectionSelect.innerHTML = [
+    `<option value="">— None (Unassigned) —</option>`,
+    ...collections.map(
+      (c) =>
+        `<option value="${escapeHtml(c.id)}" ${c.id === selectedId ? 'selected' : ''}>${collectionIcon(c.type)} ${escapeHtml(c.name)}</option>`
+    ),
+  ].join('');
+  sheetCollectionSelect.value = selectedId && getCollectionById(selectedId) ? selectedId : '';
+}
 
 function renderSheetTagChips() {
   const active = new Set(normalizeTags(sheetTagsInput.value));
@@ -1807,7 +2170,7 @@ sheetTagChips.addEventListener('click', (e) => {
 
 sheetTagsInput.addEventListener('input', renderSheetTagChips);
 
-function openWordSheet(item = null, focusNotes = false) {
+function openWordSheet(item = null, focusNotes = false, presetCollectionId = '') {
   editingWordId = item ? item.id : null;
   sheetAudioUrl = item?.audioUrl || '';
   wordSheetTitle.textContent = item ? 'Edit Word' : 'Add Word';
@@ -1817,6 +2180,12 @@ function openWordSheet(item = null, focusNotes = false) {
   sheetViInput.value = item?.vietnamese || '';
   sheetDefInput.value = item?.definition || '';
   sheetContextInput.value = item?.contextSentence || '';
+  const defaultColId =
+    item !== null
+      ? item.collectionId || ''
+      : presetCollectionId ||
+        (vocabCollectionId && vocabCollectionId !== '__unassigned__' ? vocabCollectionId : '');
+  populateSheetCollectionSelect(defaultColId);
   sheetTagsInput.value = normalizeTags(item?.tags).join(', ');
   sheetNotesInput.value = item?.notes || '';
   deleteWordSheetBtn.classList.toggle('hidden', !item);
@@ -1835,6 +2204,12 @@ topAddBtn.addEventListener('click', () => openWordSheet(null));
 closeWordSheetBtn.addEventListener('click', closeWordSheet);
 wordSheetBackdrop.addEventListener('click', (e) => {
   if (e.target === wordSheetBackdrop) closeWordSheet();
+});
+
+sheetNewCollectionBtn?.addEventListener('click', () => {
+  openCollectionSheet(null, (createdCol) => {
+    if (createdCol) populateSheetCollectionSelect(createdCol.id);
+  });
 });
 
 sheetAutoFillBtn.addEventListener('click', async () => {
@@ -1875,6 +2250,7 @@ wordSheetForm.addEventListener('submit', (e) => {
     vietnamese: sheetViInput.value.trim(),
     definition: sheetDefInput.value.trim(),
     contextSentence: sheetContextInput.value.trim(),
+    collectionId: sheetCollectionSelect ? sheetCollectionSelect.value : '',
     tags: normalizeTags(sheetTagsInput.value),
     notes: sheetNotesInput.value.trim(),
     ...(sheetAudioUrl ? { audioUrl: sheetAudioUrl } : {}),
@@ -1900,6 +2276,108 @@ deleteWordSheetBtn.addEventListener('click', () => {
   renderActiveView();
   scheduleAutoSync();
   showToast('Deleted word');
+});
+
+/* ---------------- Add / Edit Book or Album Bottom Sheet ---------------- */
+
+function renderColSheetTagChips() {
+  if (!colSheetTagChips || !colSheetTagsInput) return;
+  const active = new Set(normalizeTags(colSheetTagsInput.value));
+  colSheetTagChips.innerHTML = COLLECTION_SUGGESTED_TAGS.map(
+    (tag) =>
+      `<button type="button" class="chip ${active.has(tag) ? 'active' : ''}" data-cstag="${escapeHtml(tag)}">#${escapeHtml(tag)}</button>`
+  ).join('');
+}
+
+function setColSheetType(nextType) {
+  colSheetType = nextType === 'album' ? 'album' : 'book';
+  colSheetTypeBook?.classList.toggle('active', colSheetType === 'book');
+  colSheetTypeAlbum?.classList.toggle('active', colSheetType === 'album');
+}
+
+colSheetTypeBook?.addEventListener('click', () => setColSheetType('book'));
+colSheetTypeAlbum?.addEventListener('click', () => setColSheetType('album'));
+
+colSheetTagChips?.addEventListener('click', (e) => {
+  const btn = e.target.closest('button[data-cstag]');
+  if (!btn || !colSheetTagsInput) return;
+  const tag = btn.dataset.cstag;
+  const cur = normalizeTags(colSheetTagsInput.value);
+  const next = cur.includes(tag) ? cur.filter((t) => t !== tag) : [...cur, tag];
+  colSheetTagsInput.value = next.join(', ');
+  renderColSheetTagChips();
+});
+
+colSheetTagsInput?.addEventListener('input', renderColSheetTagChips);
+
+function openCollectionSheet(col = null, onSaved = null) {
+  if (!collectionSheetBackdrop) return;
+  editingCollectionId = col ? col.id : null;
+  onColSheetSaved = typeof onSaved === 'function' ? onSaved : null;
+  collectionSheetTitle.textContent = col
+    ? `Edit ${col.type === 'album' ? 'Album' : 'Book'}`
+    : 'New Book or Album';
+  setColSheetType(col?.type || 'book');
+  colSheetNameInput.value = col?.name || '';
+  colSheetTagsInput.value = normalizeTags(col?.tags).join(', ');
+  colSheetNotesInput.value = col?.notes || '';
+  deleteCollectionSheetBtn?.classList.toggle('hidden', !col);
+  renderColSheetTagChips();
+  collectionSheetBackdrop.classList.remove('hidden');
+  colSheetNameInput.focus();
+}
+
+function closeCollectionSheet() {
+  collectionSheetBackdrop?.classList.add('hidden');
+  editingCollectionId = null;
+  onColSheetSaved = null;
+}
+
+closeCollectionSheetBtn?.addEventListener('click', closeCollectionSheet);
+collectionSheetBackdrop?.addEventListener('click', (e) => {
+  if (e.target === collectionSheetBackdrop) closeCollectionSheet();
+});
+
+collectionSheetForm?.addEventListener('submit', (e) => {
+  e.preventDefault();
+  const name = colSheetNameInput.value.trim();
+  if (!name) return;
+  const payload = {
+    name,
+    type: colSheetType,
+    tags: normalizeTags(colSheetTagsInput ? colSheetTagsInput.value : ''),
+    notes: colSheetNotesInput ? colSheetNotesInput.value.trim() : '',
+  };
+  let saved = null;
+  if (editingCollectionId) {
+    saved = updateCollection(editingCollectionId, payload);
+    showToast(`Updated "${name}"`);
+  } else {
+    const res = saveCollection(payload);
+    saved = res.collection;
+    showToast(res.alreadyExisted ? `Updated "${name}"` : `Created ${collectionIcon(payload.type)} "${name}"`);
+  }
+  const cb = onColSheetSaved;
+  closeCollectionSheet();
+  refreshLocalState();
+  if (cb && saved) cb(saved);
+  renderActiveView();
+  scheduleAutoSync();
+});
+
+deleteCollectionSheetBtn?.addEventListener('click', () => {
+  if (!editingCollectionId) return;
+  const col = getCollectionById(editingCollectionId);
+  const label = col?.name || 'this collection';
+  if (!confirm(`Delete "${label}"? Words inside will be kept safely as unassigned.`)) return;
+  deleteCollection(editingCollectionId);
+  if (vocabCollectionId === editingCollectionId) vocabCollectionId = '';
+  if (fcCollectionId === editingCollectionId) fcCollectionId = '';
+  closeCollectionSheet();
+  refreshLocalState();
+  renderActiveView();
+  scheduleAutoSync();
+  showToast(`Deleted "${label}" (words kept)`);
 });
 
 /* ---------------- Navigation & Boot ---------------- */

@@ -109,11 +109,19 @@ export async function coachSentence(
     };
   }
 
+  const styleGuidance = {
+    everyday: 'Tone: Natural everyday spoken American English.',
+    intermediate: 'Tone: Clear intermediate B1/B2 English with gentle grammar tips.',
+    advanced: 'Tone: Advanced C1/C2 nuance, natural idioms, and register polish.',
+    business: 'Tone: Polished workplace, tech & business American English.',
+    ielts: 'Tone: Strong academic / IELTS Band 7.5+ phrasing and collocations.',
+  };
   const isStory = mode === 'story' || words.length > 1;
   const prompt = [
     isStory
       ? `Task: The learner wrote a short everyday mini-story using: ${words.map((w) => `"${w}"`).join(', ')}.`
       : `Task: The learner wrote an everyday sentence practicing: "${words[0]}".`,
+    styleGuidance[settings?.aiStyle] || styleGuidance.everyday,
     contextHint ? `Meaning / reference: ${String(contextHint).slice(0, 200)}` : '',
     `Learner's sentence: "${sentence}"`,
     '',
@@ -204,18 +212,79 @@ export async function coachSentence(
   }
 }
 
-async function playAudioSrc(src, rate = 0.95) {
+let activeAudioCtx = null;
+let activeAudioSource = null;
+
+function stopActiveIosAudio() {
   if (activeAudioEl) {
     try {
       activeAudioEl.pause();
     } catch {
       // ignore
     }
+    activeAudioEl = null;
   }
+  if (activeAudioSource) {
+    try {
+      activeAudioSource.onended = null;
+      activeAudioSource.stop();
+    } catch {
+      // ignore
+    }
+    activeAudioSource = null;
+  }
+  if (activeAudioCtx) {
+    try {
+      activeAudioCtx.close().catch(() => {});
+    } catch {
+      // ignore
+    }
+    activeAudioCtx = null;
+  }
+}
+
+async function playAudioSrc(src, rate = 0.95) {
+  stopActiveIosAudio();
+  const safeRate = Math.max(0.6, Math.min(1.6, Number(rate) || 0.95));
   const audio = new Audio(src);
-  audio.playbackRate = Math.max(0.6, Math.min(1.6, Number(rate) || 0.95));
+  audio.playbackRate = safeRate;
   activeAudioEl = audio;
-  await audio.play();
+  audio.onended = () => {
+    if (activeAudioEl === audio) activeAudioEl = null;
+  };
+  try {
+    await audio.play();
+  } catch {
+    activeAudioEl = null;
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (AudioCtx && String(src).startsWith('data:')) {
+      const comma = src.indexOf(',');
+      const bin = atob(src.slice(comma + 1));
+      const buf = new ArrayBuffer(bin.length);
+      const view = new Uint8Array(buf);
+      for (let i = 0; i < bin.length; i++) view[i] = bin.charCodeAt(i);
+      const ctx = new AudioCtx();
+      activeAudioCtx = ctx;
+      const decoded = await ctx.decodeAudioData(buf);
+      if (activeAudioCtx !== ctx) {
+        ctx.close().catch(() => {});
+        return;
+      }
+      const source = ctx.createBufferSource();
+      activeAudioSource = source;
+      source.buffer = decoded;
+      source.playbackRate.value = safeRate;
+      source.connect(ctx.destination);
+      source.onended = () => {
+        if (activeAudioSource === source) activeAudioSource = null;
+        if (activeAudioCtx === ctx) activeAudioCtx = null;
+        ctx.close().catch(() => {});
+      };
+      source.start(0);
+    } else {
+      throw new Error('Playback blocked');
+    }
+  }
 }
 
 /**

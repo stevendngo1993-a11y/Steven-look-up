@@ -1,11 +1,13 @@
 /**
  * Private GitHub Gist Two-Way Sync Client for Steven-Look-up iOS PWA.
- * Speaks the exact same `steven-lookup-sync.json` schema & merge algorithm
- * as Steven-Look-up Chrome Extension v1.6.0.
+ * Speaks the exact same `steven-lookup-sync.json` schema (v2) & merge algorithm
+ * as Steven-Look-up Chrome/Safari Extension v1.7.0 (including Books & Albums).
  */
 
 import {
+  getCollections,
   getDailyFocus,
+  getDeletedCollections,
   getDeletedKeys,
   getLocalDateString,
   getSettings,
@@ -13,7 +15,9 @@ import {
   getVocabulary,
   normalizeTags,
   normalizeWordKey,
+  setCollections,
   setDailyFocusRaw,
+  setDeletedCollections,
   setDeletedKeys,
   setStudyStats,
   setSyncMeta,
@@ -109,6 +113,7 @@ function mergeTwoEntries(a, b) {
     audioUrl: primary.audioUrl || secondary.audioUrl || '',
     notes: primary.notes || secondary.notes || '',
     tags: mergedTags,
+    collectionId: primary.collectionId || secondary.collectionId || '',
     userSentences: mergedSentences,
     mastery: mergedMastery,
     encounters: Math.max(1, Number(a.encounters) || 1, Number(b.encounters) || 1),
@@ -138,10 +143,83 @@ function pruneDeleted(map, now = Date.now()) {
   return clean;
 }
 
+function mergeTwoCollections(a, b) {
+  const aTs = Math.max(Number(a.updatedAt) || 0, Number(a.createdAt) || 0);
+  const bTs = Math.max(Number(b.updatedAt) || 0, Number(b.createdAt) || 0);
+  const primary = bTs > aTs ? b : a;
+  const secondary = bTs > aTs ? a : b;
+  const name = primary.name || secondary.name;
+  return {
+    id: a.id || b.id || `col-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+    name,
+    normalizedName: normalizeWordKey(name),
+    type: primary.type === 'album' || secondary.type === 'album' ? primary.type || secondary.type : 'book',
+    tags: normalizeTags([...(a.tags || []), ...(b.tags || [])]),
+    notes: primary.notes || secondary.notes || '',
+    createdAt: Math.min(Number(a.createdAt) || Date.now(), Number(b.createdAt) || Date.now()),
+    updatedAt: Math.max(aTs, bTs),
+  };
+}
+
 export function mergeGistPayloads(localPayload, remotePayload, now = Date.now()) {
   const localList = Array.isArray(localPayload?.vocabulary) ? localPayload.vocabulary : [];
   const remoteList = Array.isArray(remotePayload?.vocabulary) ? remotePayload.vocabulary : [];
+  const localCols = Array.isArray(localPayload?.collections) ? localPayload.collections : [];
+  const remoteCols = Array.isArray(remotePayload?.collections) ? remotePayload.collections : [];
 
+  // 1. Merge Books / Albums (Collections) with tombstones & build ID remap table
+  const mergedDeletedCols = pruneDeleted(localPayload?.deletedCollections, now);
+  const remoteDeletedCols = pruneDeleted(remotePayload?.deletedCollections, now);
+  for (const [k, ts] of Object.entries(remoteDeletedCols)) {
+    mergedDeletedCols[k] = Math.max(mergedDeletedCols[k] || 0, ts);
+  }
+
+  const colByNorm = new Map();
+  const normByAnyColId = new Map();
+  for (const col of [...localCols, ...remoteCols]) {
+    const norm = col?.normalizedName || normalizeWordKey(col?.name);
+    if (col?.id && norm) normByAnyColId.set(col.id, norm);
+  }
+
+  for (const col of localCols) {
+    const norm = col?.normalizedName || normalizeWordKey(col?.name);
+    if (!norm) continue;
+    const delTs = mergedDeletedCols[norm] || 0;
+    const freshTs = Math.max(Number(col.updatedAt) || 0, Number(col.createdAt) || 0);
+    if (delTs > freshTs) continue;
+    if (delTs > 0) delete mergedDeletedCols[norm];
+    colByNorm.set(norm, { ...col, normalizedName: norm, tags: normalizeTags(col.tags) });
+  }
+
+  for (const col of remoteCols) {
+    const norm = col?.normalizedName || normalizeWordKey(col?.name);
+    if (!norm) continue;
+    const delTs = mergedDeletedCols[norm] || 0;
+    const freshTs = Math.max(Number(col.updatedAt) || 0, Number(col.createdAt) || 0);
+    if (delTs > freshTs) continue;
+    if (delTs > 0) delete mergedDeletedCols[norm];
+    if (colByNorm.has(norm)) {
+      colByNorm.set(norm, mergeTwoCollections(colByNorm.get(norm), col));
+    } else {
+      colByNorm.set(norm, { ...col, normalizedName: norm, tags: normalizeTags(col.tags) });
+    }
+  }
+
+  const collections = Array.from(colByNorm.values()).sort(
+    (a, b) => (Number(b.createdAt) || 0) - (Number(a.createdAt) || 0)
+  );
+  const validColIds = new Set(collections.map((c) => c.id));
+  const canonicalColIdByNorm = new Map(collections.map((c) => [c.normalizedName, c.id]));
+  const remapCollectionId = (rawId) => {
+    const id = String(rawId || '').trim();
+    if (!id) return '';
+    if (validColIds.has(id)) return id;
+    const norm = normByAnyColId.get(id);
+    if (norm && canonicalColIdByNorm.has(norm)) return canonicalColIdByNorm.get(norm);
+    return '';
+  };
+
+  // 2. Merge Vocabulary words
   const mergedDeleted = pruneDeleted(localPayload?.deletedKeys, now);
   const remoteDeleted = pruneDeleted(remotePayload?.deletedKeys, now);
   for (const [k, ts] of Object.entries(remoteDeleted)) {
@@ -157,7 +235,11 @@ export function mergeGistPayloads(localPayload, remotePayload, now = Date.now())
     const delTs = mergedDeleted[key] || 0;
     if (delTs > itemFreshnessTs(item)) continue;
     if (delTs > 0) delete mergedDeleted[key];
-    byKey.set(key, { ...item, normalizedKey: key });
+    byKey.set(key, {
+      ...item,
+      normalizedKey: key,
+      collectionId: remapCollectionId(item.collectionId),
+    });
   }
 
   for (const item of remoteList) {
@@ -167,10 +249,17 @@ export function mergeGistPayloads(localPayload, remotePayload, now = Date.now())
     if (delTs > itemFreshnessTs(item)) continue;
     if (delTs > 0) delete mergedDeleted[key];
 
+    const normalizedRemote = {
+      ...item,
+      normalizedKey: key,
+      collectionId: remapCollectionId(item.collectionId),
+    };
     if (byKey.has(key)) {
-      byKey.set(key, mergeTwoEntries(byKey.get(key), item));
+      const mergedItem = mergeTwoEntries(byKey.get(key), normalizedRemote);
+      mergedItem.collectionId = remapCollectionId(mergedItem.collectionId);
+      byKey.set(key, mergedItem);
     } else {
-      byKey.set(key, { ...item, normalizedKey: key });
+      byKey.set(key, normalizedRemote);
       addedFromRemote += 1;
     }
   }
@@ -237,7 +326,15 @@ export function mergeGistPayloads(localPayload, remotePayload, now = Date.now())
     };
   }
 
-  return { vocabulary, deletedKeys: mergedDeleted, studyStats, dailyFocus, addedFromRemote };
+  return {
+    vocabulary,
+    collections,
+    deletedKeys: mergedDeleted,
+    deletedCollections: mergedDeletedCols,
+    studyStats,
+    dailyFocus,
+    addedFromRemote,
+  };
 }
 
 function ghHeaders(token) {
@@ -323,7 +420,9 @@ export async function syncWithGitHubGist(options = {}, fetchImpl = fetch) {
     const merged = mergeGistPayloads(
       {
         vocabulary: getVocabulary(),
+        collections: getCollections(),
         deletedKeys: getDeletedKeys(),
+        deletedCollections: getDeletedCollections(),
         studyStats: getStudyStats(now),
         dailyFocus: getDailyFocus(null, false, now),
       },
@@ -332,11 +431,13 @@ export async function syncWithGitHubGist(options = {}, fetchImpl = fetch) {
     );
 
     const nextPayload = {
-      schemaVersion: 1,
+      schemaVersion: 2,
       updatedAt: now,
       source: 'ios-pwa',
       vocabulary: merged.vocabulary,
+      collections: merged.collections,
       deletedKeys: merged.deletedKeys,
+      deletedCollections: merged.deletedCollections,
       studyStats: merged.studyStats,
       dailyFocus: merged.dailyFocus,
     };
@@ -360,13 +461,16 @@ export async function syncWithGitHubGist(options = {}, fetchImpl = fetch) {
     const finalGistId = savedGist?.id || gistId;
 
     setVocabulary(merged.vocabulary);
+    setCollections(merged.collections);
     setDeletedKeys(merged.deletedKeys);
+    setDeletedCollections(merged.deletedCollections);
     setStudyStats(merged.studyStats);
     if (merged.dailyFocus) setDailyFocusRaw(merged.dailyFocus);
     setSyncMeta({
       gistId: finalGistId,
       syncedAt: now,
       wordCount: merged.vocabulary.length,
+      collectionCount: merged.collections.length,
       addedFromRemote: merged.addedFromRemote,
     });
     if (finalGistId && finalGistId !== settings.gistId) {
@@ -377,6 +481,7 @@ export async function syncWithGitHubGist(options = {}, fetchImpl = fetch) {
       ok: true,
       gistId: finalGistId,
       wordCount: merged.vocabulary.length,
+      collectionCount: merged.collections.length,
       addedFromRemote: merged.addedFromRemote,
       syncedAt: now,
     };

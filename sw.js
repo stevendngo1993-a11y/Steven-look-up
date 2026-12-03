@@ -1,4 +1,4 @@
-const CACHE_NAME = 'steven-vocab-ios-v1.6.2';
+const CACHE_NAME = 'steven-vocab-ios-v1.8.0';
 const APP_SHELL = [
   './',
   './index.html',

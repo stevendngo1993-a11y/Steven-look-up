@@ -138,7 +138,14 @@
           <textarea id="sheetContextInput" class="ios-textarea" rows="2" placeholder="Where did you hear or read this word?"></textarea>
         </div>
         <div class="field-group">
-          <label for="sheetTagsInput" class="field-label">Everyday Situations</label>
+          <label for="sheetCollectionSelect" class="field-label">Book or Album</label>
+          <div class="inline-field">
+            <select id="sheetCollectionSelect" class="ios-select" style="flex:1;"></select>
+            <button id="sheetNewCollectionBtn" type="button" class="btn-outline-sm">+ New</button>
+          </div>
+        </div>
+        <div class="field-group">
+          <label for="sheetTagsInput" class="field-label">Word Tags (Everyday Situations)</label>
           <div id="sheetTagChips" class="chip-wrap"></div>
           <input id="sheetTagsInput" type="text" class="ios-input" placeholder="Work, Daily Talk, Movies, Writing, Tech…" />
         </div>
@@ -150,6 +157,43 @@
       <div class="sheet-footer">
         <button id="deleteWordSheetBtn" type="button" class="btn-danger-ghost hidden">Delete</button>
         <button type="submit" class="btn-primary-lg">Save Word</button>
+      </div>
+    </form>
+  </div>
+
+  <!-- Slide-Up iOS Bottom Sheet: Add / Edit Book or Album -->
+  <div id="collectionSheetBackdrop" class="sheet-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="collectionSheetTitle">
+    <form id="collectionSheetForm" class="ios-sheet">
+      <div class="sheet-handle"></div>
+      <div class="sheet-header">
+        <h2 id="collectionSheetTitle" class="sheet-title">New Book or Album</h2>
+        <button id="closeCollectionSheetBtn" type="button" class="sheet-close" aria-label="Close">✕</button>
+      </div>
+      <div class="sheet-body">
+        <div class="field-group">
+          <span class="field-label">Type</span>
+          <div class="two-col">
+            <button id="colSheetTypeBook" type="button" class="chip active" style="text-align:center;">📖 Book</button>
+            <button id="colSheetTypeAlbum" type="button" class="chip" style="text-align:center;">🗂️ Album / Show</button>
+          </div>
+        </div>
+        <div class="field-group">
+          <label for="colSheetNameInput" class="field-label">Title *</label>
+          <input id="colSheetNameInput" type="text" class="ios-input" required placeholder="e.g. Atomic Habits, The Bear S2, Work Meetings" autocomplete="off" />
+        </div>
+        <div class="field-group">
+          <label for="colSheetTagsInput" class="field-label">Book / Album Tags</label>
+          <div id="colSheetTagChips" class="chip-wrap"></div>
+          <input id="colSheetTagsInput" type="text" class="ios-input" placeholder="Fiction, Non-Fiction, Work, Movies, Tech…" />
+        </div>
+        <div class="field-group">
+          <label for="colSheetNotesInput" class="field-label">Author / Notes (optional)</label>
+          <textarea id="colSheetNotesInput" class="ios-textarea" rows="2" placeholder="Author, season, or learning goal…"></textarea>
+        </div>
+      </div>
+      <div class="sheet-footer">
+        <button id="deleteCollectionSheetBtn" type="button" class="btn-danger-ghost hidden">Delete</button>
+        <button type="submit" class="btn-primary-lg">Save</button>
       </div>
     </form>
   </div>

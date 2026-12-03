@@ -2,19 +2,31 @@
  * Local storage, 4-stage SRS scheduler, Daily Focus 3, Situation Tags,
  * Leech detection, and CSV/JSON import-export for Steven-Look-up iOS PWA.
  *
- * 100% schema-compatible with Steven-Look-up Chrome Extension v1.6.0.
+ * 100% schema-compatible with Steven-Look-up Chrome Extension v1.7.0.
  */
 
 export const STORAGE_KEYS = {
   SETTINGS: 'steven_ios_settings_v1',
   VOCABULARY: 'steven_ios_vocabulary_v1',
+  COLLECTIONS: 'steven_ios_collections_v1',
   STUDY_STATS: 'steven_ios_study_stats_v1',
   DAILY_FOCUS: 'steven_ios_daily_focus_v1',
   DELETED_KEYS: 'steven_ios_deleted_keys_v1',
+  DELETED_COLLECTIONS: 'steven_ios_deleted_collections_v1',
   SYNC_META: 'steven_ios_sync_meta_v1',
 };
 
 export const SITUATION_TAGS = ['Work', 'Daily Talk', 'Movies', 'Writing', 'Tech'];
+export const COLLECTION_TYPES = ['book', 'album'];
+export const COLLECTION_SUGGESTED_TAGS = [
+  'Fiction',
+  'Non-Fiction',
+  'Work',
+  'Movies',
+  'Daily Talk',
+  'Tech',
+  'Study',
+];
 export const VALID_MASTERIES = ['new', 'learning', 'active', 'mastered'];
 
 export const DEFAULT_SETTINGS = {
@@ -28,6 +40,7 @@ export const DEFAULT_SETTINGS = {
   autoSync: true,
   // AI Coach (local only, never uploaded)
   aiProvider: 'auto', // 'auto' | 'openai' | 'groq' | 'grok' | 'gemini' | 'none'
+  aiStyle: 'everyday', // 'everyday' | 'intermediate' | 'advanced' | 'business' | 'ielts'
   openaiApiKey: '',
   openaiExplainModel: 'gpt-6-luna',
   groqApiKey: '',
@@ -129,6 +142,116 @@ export function getDeletedKeys() {
 
 export function setDeletedKeys(map) {
   writeJson(STORAGE_KEYS.DELETED_KEYS, map && typeof map === 'object' ? map : {});
+}
+
+export function getCollections() {
+  const list = readJson(STORAGE_KEYS.COLLECTIONS, []);
+  return Array.isArray(list) ? list : [];
+}
+
+export function setCollections(list) {
+  writeJson(STORAGE_KEYS.COLLECTIONS, Array.isArray(list) ? list : []);
+}
+
+export function getDeletedCollections() {
+  const map = readJson(STORAGE_KEYS.DELETED_COLLECTIONS, {});
+  return map && typeof map === 'object' ? map : {};
+}
+
+export function setDeletedCollections(map) {
+  writeJson(STORAGE_KEYS.DELETED_COLLECTIONS, map && typeof map === 'object' ? map : {});
+}
+
+export function saveCollection(payload) {
+  const name = String(payload?.name || '').trim().replace(/\s+/g, ' ').slice(0, 80);
+  const norm = normalizeWordKey(name);
+  if (!norm) throw new Error('Book or Album title cannot be empty');
+  const type = COLLECTION_TYPES.includes(payload?.type) ? payload.type : 'book';
+  const tags = normalizeTags(payload?.tags);
+  const notes = String(payload?.notes || '').trim().slice(0, 280);
+  const now = Date.now();
+
+  const deleted = getDeletedCollections();
+  if (deleted[norm]) {
+    delete deleted[norm];
+    setDeletedCollections(deleted);
+  }
+
+  const list = getCollections();
+  const idx = list.findIndex((c) => normalizeWordKey(c.name) === norm);
+  if (idx >= 0) {
+    const existing = list[idx];
+    const updated = {
+      ...existing,
+      name,
+      normalizedName: norm,
+      type,
+      tags: payload?.tags !== undefined ? tags : existing.tags || [],
+      notes: payload?.notes !== undefined ? notes : existing.notes || '',
+      updatedAt: now,
+    };
+    list[idx] = updated;
+    setCollections(list);
+    return { collection: updated, alreadyExisted: true };
+  }
+
+  const collection = {
+    id: `col-${now}-${Math.random().toString(36).slice(2, 7)}`,
+    name,
+    normalizedName: norm,
+    type,
+    tags,
+    notes,
+    createdAt: now,
+    updatedAt: now,
+  };
+  setCollections([collection, ...list]);
+  return { collection, alreadyExisted: false };
+}
+
+export function updateCollection(id, patch) {
+  const list = getCollections();
+  const now = Date.now();
+  let updated = null;
+  const next = list.map((c) => {
+    if (c.id !== id) return c;
+    const nextName =
+      patch.name !== undefined
+        ? String(patch.name).trim().replace(/\s+/g, ' ').slice(0, 80) || c.name
+        : c.name;
+    updated = {
+      ...c,
+      ...patch,
+      name: nextName,
+      normalizedName: normalizeWordKey(nextName),
+      type: COLLECTION_TYPES.includes(patch.type) ? patch.type : c.type || 'book',
+      tags: patch.tags !== undefined ? normalizeTags(patch.tags) : c.tags || [],
+      notes: patch.notes !== undefined ? String(patch.notes || '').trim().slice(0, 280) : c.notes || '',
+      updatedAt: now,
+    };
+    return updated;
+  });
+  if (!updated) return null;
+  setCollections(next);
+  return updated;
+}
+
+export function deleteCollection(id) {
+  const list = getCollections();
+  const target = list.find((c) => c.id === id);
+  const next = list.filter((c) => c.id !== id);
+  const now = Date.now();
+  setCollections(next);
+  const vocab = getVocabulary().map((w) =>
+    w.collectionId === id ? { ...w, collectionId: '', updatedAt: now } : w
+  );
+  setVocabulary(vocab);
+  if (target) {
+    const deleted = getDeletedCollections();
+    deleted[target.normalizedName || normalizeWordKey(target.name)] = now;
+    setDeletedCollections(deleted);
+  }
+  return next;
 }
 
 export function getSyncMeta() {
@@ -298,6 +421,10 @@ export function saveWord(payload) {
       contextSentence: payload.contextSentence ?? existing.contextSentence,
       notes: payload.notes ?? existing.notes,
       tags: payload.tags !== undefined ? normalizeTags(payload.tags) : existing.tags || [],
+      collectionId:
+        payload.collectionId !== undefined
+          ? String(payload.collectionId || '').trim()
+          : existing.collectionId || '',
       audioUrl: payload.audioUrl || existing.audioUrl || '',
       updatedAt: now,
     };
@@ -323,6 +450,7 @@ export function saveWord(payload) {
     audioUrl: String(payload.audioUrl || '').trim(),
     notes: String(payload.notes || '').trim(),
     tags: normalizeTags(payload.tags),
+    collectionId: String(payload.collectionId || '').trim(),
     mastery: VALID_MASTERIES.includes(payload.mastery) ? payload.mastery : 'new',
     encounters: Math.max(1, Number(payload.encounters) || 1),
     usedCount: Math.max(0, Number(payload.usedCount) || 0),
@@ -357,6 +485,9 @@ export function updateWord(id, patch) {
       word: nextWord || item.word,
       normalizedKey: normalizeWordKey(nextWord || item.word),
       ...(patch.tags !== undefined ? { tags: normalizeTags(patch.tags) } : {}),
+      ...(patch.collectionId !== undefined
+        ? { collectionId: String(patch.collectionId || '').trim() }
+        : {}),
       updatedAt: now,
     };
     return updated;
@@ -542,6 +673,7 @@ export function importVocabularyItems(rawItems) {
       word,
       normalizedKey: key,
       tags: normalizeTags(r.tags),
+      collectionId: String(r.collectionId || '').trim(),
       mastery: VALID_MASTERIES.includes(r.mastery) ? r.mastery : 'new',
       encounters: Math.max(1, Number(r.encounters) || 1),
       usedCount: Math.max(0, Number(r.usedCount) || 0),
