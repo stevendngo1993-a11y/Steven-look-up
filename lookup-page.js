@@ -489,6 +489,7 @@ export function createIosLookupPage(containerEl, hooks) {
 
     clearBtn.addEventListener('click', () => {
       queryInput.value = '';
+      ctxInput.value = '';
       state = null;
       historyStack = [];
       renderContent();
@@ -594,6 +595,7 @@ export function createIosLookupPage(containerEl, hooks) {
       }
       const chainEl = e.target.closest('[data-chain]');
       if (chainEl?.dataset.chain) {
+        window.scrollTo({ top: 0, behavior: 'smooth' });
         runLookup(chainEl.dataset.chain, '', { pushHistory: true });
       }
     });

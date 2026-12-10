@@ -254,8 +254,24 @@ export async function coachSentence(
   }
 }
 
-let activeAudioCtx = null;
+let sharedAudioCtx = null;
 let activeAudioSource = null;
+
+function ensureUnlockedAudioCtx() {
+  const AudioCtx = window.AudioContext || window.webkitAudioContext;
+  if (!AudioCtx) return null;
+  try {
+    if (!sharedAudioCtx || sharedAudioCtx.state === 'closed') {
+      sharedAudioCtx = new AudioCtx();
+    }
+    if (sharedAudioCtx.state === 'suspended') {
+      sharedAudioCtx.resume().catch(() => {});
+    }
+    return sharedAudioCtx;
+  } catch {
+    return null;
+  }
+}
 
 function stopActiveIosAudio() {
   if (activeAudioEl) {
@@ -275,17 +291,24 @@ function stopActiveIosAudio() {
     }
     activeAudioSource = null;
   }
-  if (activeAudioCtx) {
-    try {
-      activeAudioCtx.close().catch(() => {});
-    } catch {
-      // ignore
-    }
-    activeAudioCtx = null;
-  }
 }
 
-async function playAudioSrc(src, rate = 0.95) {
+async function srcToArrayBuffer(src) {
+  const s = String(src || '');
+  if (s.startsWith('data:')) {
+    const comma = s.indexOf(',');
+    const bin = atob(s.slice(comma + 1));
+    const buf = new ArrayBuffer(bin.length);
+    const view = new Uint8Array(buf);
+    for (let i = 0; i < bin.length; i++) view[i] = bin.charCodeAt(i);
+    return buf;
+  }
+  const res = await fetch(s);
+  if (!res.ok) throw new Error('Audio fetch failed');
+  return res.arrayBuffer();
+}
+
+async function playAudioSrc(src, rate = 0.95, rawBuffer = null) {
   stopActiveIosAudio();
   const safeRate = Math.max(0.6, Math.min(1.6, Number(rate) || 0.95));
   const audio = new Audio(src);
@@ -298,34 +321,20 @@ async function playAudioSrc(src, rate = 0.95) {
     await audio.play();
   } catch {
     activeAudioEl = null;
-    const AudioCtx = window.AudioContext || window.webkitAudioContext;
-    if (AudioCtx && String(src).startsWith('data:')) {
-      const comma = src.indexOf(',');
-      const bin = atob(src.slice(comma + 1));
-      const buf = new ArrayBuffer(bin.length);
-      const view = new Uint8Array(buf);
-      for (let i = 0; i < bin.length; i++) view[i] = bin.charCodeAt(i);
-      const ctx = new AudioCtx();
-      activeAudioCtx = ctx;
-      const decoded = await ctx.decodeAudioData(buf);
-      if (activeAudioCtx !== ctx) {
-        ctx.close().catch(() => {});
-        return;
-      }
-      const source = ctx.createBufferSource();
-      activeAudioSource = source;
-      source.buffer = decoded;
-      source.playbackRate.value = safeRate;
-      source.connect(ctx.destination);
-      source.onended = () => {
-        if (activeAudioSource === source) activeAudioSource = null;
-        if (activeAudioCtx === ctx) activeAudioCtx = null;
-        ctx.close().catch(() => {});
-      };
-      source.start(0);
-    } else {
-      throw new Error('Playback blocked');
-    }
+    const ctx = ensureUnlockedAudioCtx();
+    if (!ctx) throw new Error('Playback blocked');
+    const buf = rawBuffer ? rawBuffer.slice(0) : await srcToArrayBuffer(src);
+    const decoded = await ctx.decodeAudioData(buf);
+    stopActiveIosAudio();
+    const source = ctx.createBufferSource();
+    activeAudioSource = source;
+    source.buffer = decoded;
+    source.playbackRate.value = safeRate;
+    source.connect(ctx.destination);
+    source.onended = () => {
+      if (activeAudioSource === source) activeAudioSource = null;
+    };
+    source.start(0);
   }
 }
 
@@ -336,6 +345,9 @@ async function playAudioSrc(src, rate = 0.95) {
 export async function speakUsText(text, audioUrl, settings, fetchImpl = fetch) {
   const clean = String(text || '').trim();
   if (!clean) return { ok: false, error: 'Nothing to pronounce.' };
+
+  // Unlock AudioContext synchronously inside the user tap gesture before async fetch
+  ensureUnlockedAudioCtx();
 
   const provider = resolveTtsProvider(settings);
   const rate = Number(settings?.ttsRate) || 0.95;
@@ -419,6 +431,7 @@ export async function speakUsText(text, audioUrl, settings, fetchImpl = fetch) {
       throw new Error(`TTS error (HTTP ${res?.status || 'network'})`);
     }
     const blob = await res.blob();
+    const rawBuf = await blob.arrayBuffer().catch(() => null);
     const objUrl = URL.createObjectURL(blob);
     if (AUDIO_CACHE.size > 40) {
       const firstKey = AUDIO_CACHE.keys().next().value;
@@ -426,7 +439,7 @@ export async function speakUsText(text, audioUrl, settings, fetchImpl = fetch) {
       AUDIO_CACHE.delete(firstKey);
     }
     AUDIO_CACHE.set(cacheKey, objUrl);
-    await playAudioSrc(objUrl, rate);
+    await playAudioSrc(objUrl, rate, rawBuf);
     return { ok: true, provider };
   } catch (err) {
     if (audioUrl) {

@@ -6,7 +6,6 @@ import {
   deleteWord,
   getCollections,
   getDailyFocus,
-  getRecentLookups,
   getSettings,
   getStudyStats,
   getSyncMeta,
@@ -2207,7 +2206,7 @@ function renderSyncView() {
     const blob = new Blob(
       [
         JSON.stringify(
-          { version: '1.8.0', exportedAt: new Date().toISOString(), collections, vocabulary },
+          { version: '2.2.1', exportedAt: new Date().toISOString(), collections, vocabulary },
           null,
           2
         ),

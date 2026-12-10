@@ -6,12 +6,19 @@
  */
 
 import * as pdfjsLib from './pdf.min.mjs';
-import { autoFillWordOnMobile, explainWordOnMobile, speakUsText } from './ai-services.js';
+import {
+  autoFillWordOnMobile,
+  explainWordOnMobile,
+  resolveAiProvider,
+  speakUsText,
+} from './ai-services.js';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = './pdf.worker.min.mjs';
 
 const DB_NAME = 'steven_ios_pdf_library_v1';
 const DB_STORE = 'pdfs';
+const META_STORE = 'pdf_meta';
+const DB_VERSION = 2;
 
 function escapeHtml(str) {
   return String(str ?? '')
@@ -28,13 +35,28 @@ function cleanPdfTitle(name) {
     .trim();
 }
 
+function toMeta(rec) {
+  return {
+    id: rec.id,
+    name: rec.name,
+    size: rec.size,
+    pageCount: rec.pageCount,
+    lastPage: rec.lastPage,
+    addedAt: rec.addedAt,
+    updatedAt: rec.updatedAt,
+  };
+}
+
 function openDb() {
   return new Promise((resolve, reject) => {
-    const req = indexedDB.open(DB_NAME, 1);
+    const req = indexedDB.open(DB_NAME, DB_VERSION);
     req.onupgradeneeded = () => {
       const db = req.result;
       if (!db.objectStoreNames.contains(DB_STORE)) {
         db.createObjectStore(DB_STORE, { keyPath: 'id' });
+      }
+      if (!db.objectStoreNames.contains(META_STORE)) {
+        db.createObjectStore(META_STORE, { keyPath: 'id' });
       }
     };
     req.onsuccess = () => resolve(req.result);
@@ -45,25 +67,33 @@ function openDb() {
 async function listPdfs() {
   try {
     const db = await openDb();
-    return await new Promise((resolve, reject) => {
-      const tx = db.transaction(DB_STORE, 'readonly');
-      const req = tx.objectStore(DB_STORE).getAll();
-      req.onsuccess = () => {
-        const list = (req.result || [])
-          .map(({ id, name, size, pageCount, lastPage, addedAt, updatedAt }) => ({
-            id,
-            name,
-            size,
-            pageCount,
-            lastPage,
-            addedAt,
-            updatedAt,
-          }))
-          .sort((a, b) => (b.updatedAt || b.addedAt || 0) - (a.updatedAt || a.addedAt || 0));
-        resolve(list);
-      };
+    const metaList = await new Promise((resolve, reject) => {
+      const tx = db.transaction(META_STORE, 'readonly');
+      const req = tx.objectStore(META_STORE).getAll();
+      req.onsuccess = () => resolve(req.result || []);
       req.onerror = () => reject(req.error);
     });
+    if (metaList.length > 0) {
+      return metaList.sort((a, b) => (b.updatedAt || b.addedAt || 0) - (a.updatedAt || a.addedAt || 0));
+    }
+    // One-time migration backfill from v1 pdfs store if meta store is empty
+    const backfilled = await new Promise((resolve, reject) => {
+      const out = [];
+      const tx = db.transaction([DB_STORE, META_STORE], 'readwrite');
+      const cursorReq = tx.objectStore(DB_STORE).openCursor();
+      cursorReq.onsuccess = () => {
+        const cur = cursorReq.result;
+        if (cur) {
+          const m = toMeta(cur.value);
+          out.push(m);
+          tx.objectStore(META_STORE).put(m);
+          cur.continue();
+        }
+      };
+      tx.oncomplete = () => resolve(out);
+      tx.onerror = () => reject(tx.error);
+    });
+    return backfilled.sort((a, b) => (b.updatedAt || b.addedAt || 0) - (a.updatedAt || a.addedAt || 0));
   } catch {
     return [];
   }
@@ -83,8 +113,9 @@ async function putPdfRecord(record) {
   try {
     const db = await openDb();
     await new Promise((resolve, reject) => {
-      const tx = db.transaction(DB_STORE, 'readwrite');
+      const tx = db.transaction([DB_STORE, META_STORE], 'readwrite');
       tx.objectStore(DB_STORE).put(record);
+      tx.objectStore(META_STORE).put(toMeta(record));
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(tx.error);
     });
@@ -93,11 +124,36 @@ async function putPdfRecord(record) {
   }
 }
 
+async function updatePdfMetaPage(id, lastPage) {
+  if (!id) return;
+  try {
+    const db = await openDb();
+    await new Promise((resolve, reject) => {
+      const tx = db.transaction(META_STORE, 'readwrite');
+      const store = tx.objectStore(META_STORE);
+      const getReq = store.get(id);
+      getReq.onsuccess = () => {
+        const m = getReq.result;
+        if (m) {
+          m.lastPage = lastPage;
+          m.updatedAt = Date.now();
+          store.put(m);
+        }
+      };
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+  } catch {
+    // ignore
+  }
+}
+
 async function removePdfRecord(id) {
   const db = await openDb();
   await new Promise((resolve, reject) => {
-    const tx = db.transaction(DB_STORE, 'readwrite');
+    const tx = db.transaction([DB_STORE, META_STORE], 'readwrite');
     tx.objectStore(DB_STORE).delete(id);
+    tx.objectStore(META_STORE).delete(id);
     tx.oncomplete = () => resolve();
     tx.onerror = () => reject(tx.error);
   });
@@ -345,13 +401,10 @@ export function createIosPdfReader(containerEl, hooks) {
             currentPage = n;
             el('iosPdfPageInput').value = String(n);
             clearTimeout(saveTimer);
-            saveTimer = setTimeout(async () => {
-              if (!currentDoc?.id) return;
-              const rec = await getPdfRecord(currentDoc.id).catch(() => null);
-              if (rec) {
-                rec.lastPage = n;
-                rec.updatedAt = Date.now();
-                await putPdfRecord(rec);
+            saveTimer = setTimeout(() => {
+              if (currentDoc?.id) {
+                currentDoc.lastPage = n;
+                updatePdfMetaPage(currentDoc.id, n);
               }
             }, 600);
           }
@@ -497,12 +550,51 @@ export function createIosPdfReader(containerEl, hooks) {
     }
     backdrop.classList.remove('hidden');
     const st = activeLookup;
+    const curSettings = hooks.getSettings() || {};
     const gImgUrl = `https://www.google.com/search?tbm=isch&q=${encodeURIComponent(st.word)}`;
     const enDef = st.ai?.simpleDef || st.data?.definition || '';
+    const collocs = Array.isArray(st.ai?.collocations) ? st.ai.collocations : [];
     const viMean = st.ai?.viMean || st.data?.vietnamese || '';
     const inCtx = st.ai?.inCtx || '';
     const viCtx = st.ai?.viCtx || '';
     const example = st.ai?.exampleSent || st.data?.example || '';
+
+    const enBlock =
+      enDef || collocs.length || example
+        ? `<div class="pdf-card-block amber">
+            <div class="pdf-card-lbl">Simple English Definition</div>
+            ${enDef ? `<div>${escapeHtml(enDef)}</div>` : ''}
+            ${
+              collocs.length
+                ? `<div class="lookup-chip-row">${collocs
+                    .map((c) => `<span class="colloc-chip">${escapeHtml(c)}</span>`)
+                    .join('')}</div>`
+                : ''
+            }
+            ${example ? `<div style="margin-top:4px;font-style:italic;opacity:0.9;">"${escapeHtml(example)}"</div>` : ''}
+          </div>`
+        : '';
+    const ctxBlock = inCtx
+      ? `<div class="pdf-card-block sky">
+          <div class="pdf-card-lbl">In This Context</div>
+          <div>${escapeHtml(inCtx)}</div>
+        </div>`
+      : '';
+    const viBlock =
+      viMean || viCtx
+        ? `<div class="pdf-card-block emerald">
+            <div class="pdf-card-lbl">Tiếng Việt</div>
+            ${viMean ? `<div style="font-weight:700;">${escapeHtml(viMean)}</div>` : ''}
+            ${viCtx ? `<div style="margin-top:3px;">${escapeHtml(viCtx)}</div>` : ''}
+          </div>`
+        : '';
+    const orderedBlocks = (
+      (curSettings.langOrder || 'en-first') === 'en-first'
+        ? [enBlock, ctxBlock, viBlock]
+        : [viBlock, enBlock, ctxBlock]
+    )
+      .filter(Boolean)
+      .join('');
 
     body.innerHTML = `
       <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;">
@@ -520,33 +612,7 @@ export function createIosPdfReader(containerEl, hooks) {
       </div>
 
       ${st.loading ? `<div style="font-size:13px;color:var(--text-muted);padding:10px 0;">Looking up "${escapeHtml(st.word)}"…</div>` : ''}
-
-      ${
-        enDef || example
-          ? `<div class="pdf-card-block amber">
-              <div class="pdf-card-lbl">Simple English Definition</div>
-              ${enDef ? `<div>${escapeHtml(enDef)}</div>` : ''}
-              ${example ? `<div style="margin-top:4px;font-style:italic;opacity:0.9;">"${escapeHtml(example)}"</div>` : ''}
-            </div>`
-          : ''
-      }
-      ${
-        inCtx
-          ? `<div class="pdf-card-block sky">
-              <div class="pdf-card-lbl">In This Context</div>
-              <div>${escapeHtml(inCtx)}</div>
-            </div>`
-          : ''
-      }
-      ${
-        viMean || viCtx
-          ? `<div class="pdf-card-block emerald">
-              <div class="pdf-card-lbl">Tiếng Việt</div>
-              ${viMean ? `<div style="font-weight:700;">${escapeHtml(viMean)}</div>` : ''}
-              ${viCtx ? `<div style="margin-top:3px;">${escapeHtml(viCtx)}</div>` : ''}
-            </div>`
-          : ''
-      }
+      ${orderedBlocks}
       ${st.aiLoading ? `<div style="font-size:12px;color:var(--text-muted);margin-top:4px;">✨ Generating contextual AI explanation…</div>` : ''}
 
       <div style="display:flex;gap:8px;margin-top:12px;">
@@ -576,6 +642,7 @@ export function createIosPdfReader(containerEl, hooks) {
         structuredExplanation: st.ai?.ok
           ? {
               simpleDef: st.ai.simpleDef,
+              collocations: st.ai.collocations || [],
               inCtx: st.ai.inCtx,
               viMean: st.ai.viMean,
               viCtx: st.ai.viCtx,
@@ -599,38 +666,48 @@ export function createIosPdfReader(containerEl, hooks) {
     const seq = lookupSeq;
     const vocab = hooks.getVocabulary() || [];
     const alreadySaved = vocab.some((v) => v.normalizedKey === word.toLowerCase());
+    const curSettings = hooks.getSettings();
+    const hasAi = Boolean(resolveAiProvider(curSettings));
     activeLookup = {
       word,
       contextSentence,
       data: null,
       ai: null,
       loading: true,
-      aiLoading: false,
+      aiLoading: hasAi,
       saved: alreadySaved,
     };
     renderLookupSheet();
 
-    const dictData = await autoFillWordOnMobile(word).catch(() => null);
-    if (seq !== lookupSeq || !activeLookup) return;
-    activeLookup.data = dictData;
-    activeLookup.loading = false;
+    const dictPromise = autoFillWordOnMobile(word)
+      .then((dictData) => {
+        if (seq !== lookupSeq || !activeLookup) return;
+        activeLookup.data = dictData;
+        activeLookup.loading = false;
+        renderLookupSheet();
+      })
+      .catch(() => {
+        if (seq !== lookupSeq || !activeLookup) return;
+        activeLookup.loading = false;
+        renderLookupSheet();
+      });
 
-    const curSettings = hooks.getSettings();
-    const hasAi = Boolean(
-      curSettings?.openaiApiKey ||
-        curSettings?.groqApiKey ||
-        curSettings?.grokApiKey ||
-        curSettings?.geminiApiKey
-    );
-    if (hasAi) {
-      activeLookup.aiLoading = true;
-      renderLookupSheet();
-      const aiRes = await explainWordOnMobile({ word, contextSentence }, curSettings).catch(() => null);
-      if (seq !== lookupSeq || !activeLookup) return;
-      activeLookup.aiLoading = false;
-      if (aiRes?.ok) activeLookup.ai = aiRes;
-    }
-    renderLookupSheet();
+    const aiPromise = hasAi
+      ? explainWordOnMobile({ word, contextSentence }, curSettings)
+          .then((aiRes) => {
+            if (seq !== lookupSeq || !activeLookup) return;
+            activeLookup.aiLoading = false;
+            if (aiRes?.ok) activeLookup.ai = aiRes;
+            renderLookupSheet();
+          })
+          .catch(() => {
+            if (seq !== lookupSeq || !activeLookup) return;
+            activeLookup.aiLoading = false;
+            renderLookupSheet();
+          })
+      : Promise.resolve();
+
+    await Promise.all([dictPromise, aiPromise]);
   }
 
   function wireEvents() {
@@ -663,8 +740,12 @@ export function createIosPdfReader(containerEl, hooks) {
       }
       const row = e.target.closest('[data-open-pdf]');
       if (!row) return;
-      const rec = await getPdfRecord(row.dataset.openPdf);
-      if (rec?.data) await openBuffer(rec.data, rec);
+      const pdfId = row.dataset.openPdf;
+      const [rec, metaList] = await Promise.all([getPdfRecord(pdfId), listPdfs()]);
+      if (rec?.data) {
+        const meta = metaList.find((m) => m.id === pdfId);
+        await openBuffer(rec.data, { ...rec, lastPage: meta?.lastPage || rec.lastPage || 1 });
+      }
     });
 
     el('iosPdfPrevBtn').addEventListener('click', () => jumpToPage(currentPage - 1));
@@ -743,33 +824,50 @@ export function createIosPdfReader(containerEl, hooks) {
       if (hit) openWordLookup(hit.word, hit.contextSentence);
     });
 
-    // Swipe down or tap backdrop to dismiss lookup sheet
+    // Scroll-safe swipe down or tap backdrop to dismiss lookup sheet
     const backdrop = el('iosPdfLookupBackdrop');
     const sheet = el('iosPdfLookupSheet');
+    const lookupBody = el('iosPdfLookupBody');
     backdrop.addEventListener('click', (e) => {
       if (e.target === backdrop) closeLookupSheet();
     });
     let sheetStartY = 0;
+    let canSwipeDismiss = false;
     sheet.addEventListener(
       'touchstart',
       (e) => {
-        if (e.touches.length === 1) sheetStartY = e.touches[0].clientY;
+        if (e.touches.length !== 1) return;
+        sheetStartY = e.touches[0].clientY;
+        const onHandle = Boolean(e.target.closest?.('.sheet-handle'));
+        canSwipeDismiss = onHandle || (lookupBody?.scrollTop || 0) <= 0;
       },
       { passive: true }
     );
     sheet.addEventListener(
       'touchend',
       (e) => {
+        if (!canSwipeDismiss) return;
         const endY = e.changedTouches?.[0]?.clientY || 0;
-        if (endY - sheetStartY > 55) closeLookupSheet();
+        if (endY - sheetStartY > 65) closeLookupSheet();
       },
       { passive: true }
     );
+
+    // Refit pages cleanly on iPhone rotation or resize
+    let refitTimer = null;
+    window.addEventListener('resize', () => {
+      if (!currentPdf || zoomMode !== 'fit') return;
+      clearTimeout(refitTimer);
+      refitTimer = setTimeout(() => rebuildPages(currentPage), 240);
+    });
   }
 
   return {
     async render() {
       ensureShell();
+      if (!linkedBookId) {
+        linkedBookId = hooks.getSettings()?.activeCollectionId || '';
+      }
       await Promise.all([refreshLibrary(), refreshBookSelect()]);
     },
   };
