@@ -26,24 +26,29 @@ import {
 } from './store.js';
 import { syncWithGitHubGist } from './gist-sync.js';
 import {
+  TTS_VOICES,
   autoFillWordOnMobile,
   coachSentence,
+  getActiveTtsVoice,
+  getVoiceSettingKey,
   resolveAiProvider,
+  resolveTtsProvider,
   speakUsText,
 } from './ai-services.js';
 import { createIosPdfReader } from './pdf-reader.js';
-import { createIosLookupSheet } from './lookup-sheet.js';
+import { createIosLookupPage } from './lookup-page.js';
 
 const topbarTitle = document.getElementById('topbarTitle');
 const topbarSub = document.getElementById('topbarSub');
 const streakBadge = document.getElementById('streakBadge');
-const topLookupBtn = document.getElementById('topLookupBtn');
+const topSettingsBtn = document.getElementById('topSettingsBtn');
 const topSyncBtn = document.getElementById('topSyncBtn');
 const topAddBtn = document.getElementById('topAddBtn');
 const practiceTabBadge = document.getElementById('practiceTabBadge');
 const themeColorMeta = document.getElementById('themeColorMeta');
 
 const tabButtons = document.querySelectorAll('.tabbar-item');
+const viewLookup = document.getElementById('viewLookup');
 const viewToday = document.getElementById('viewToday');
 const viewPractice = document.getElementById('viewPractice');
 const viewPdf = document.getElementById('viewPdf');
@@ -95,7 +100,7 @@ let vocabulary = getVocabulary();
 let collections = getCollections();
 let dailyFocus = getDailyFocus(vocabulary, false);
 
-let activeTab = 'today'; // 'today' | 'practice' | 'vocab' | 'sync'
+let activeTab = 'lookup'; // 'lookup' | 'today' | 'practice' | 'vocab' | 'pdf' | 'sync'
 let practiceSubTab = 'flashcards'; // 'flashcards' | 'coach'
 
 // Vocab filters
@@ -417,6 +422,7 @@ function updateHeaderChrome() {
   const meta = getSyncMeta();
 
   const titles = {
+    lookup: 'Look Up',
     today: 'Today',
     practice: practiceSubTab === 'flashcards' ? 'Flashcards' : 'AI Coach',
     pdf: 'PDF Reader',
@@ -424,6 +430,7 @@ function updateHeaderChrome() {
     sync: 'Sync & Settings',
   };
   topbarTitle.textContent = titles[activeTab] || 'Steven Vocab';
+  topSettingsBtn?.classList.toggle('active', activeTab === 'sync');
 
   if (settings.gistToken && meta?.syncedAt) {
     const timeStr = new Date(meta.syncedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
@@ -431,7 +438,7 @@ function updateHeaderChrome() {
   } else if (settings.gistToken) {
     topbarSub.textContent = 'Ready to sync with Chrome';
   } else {
-    topbarSub.textContent = 'Offline mode • Tap Sync tab to link Chrome';
+    topbarSub.textContent = 'Tap ⚙️ to link GitHub sync & US voice';
   }
 
   if (stats.currentStreak > 0 || stats.reviewedToday > 0) {
@@ -481,82 +488,30 @@ function renderTodayView() {
           <span class="section-meta">Private Gist</span>
         </div>
         <div style="font-size:13.5px;color:var(--text-body);">
-          Paste your GitHub token in <strong>Sync</strong> to automatically pull every word you save on Chrome (YouTube, Netflix, articles) straight to your iPhone.
+          Paste your GitHub token in <strong>Settings (⚙️)</strong> to automatically pull every word you save on Chrome or Safari straight to your iPhone.
         </div>
         <button type="button" id="todayConnectSyncBtn" class="btn-secondary-lg">Connect GitHub Gist Sync →</button>
       </div>
     `
     : '';
 
-  const recents = getRecentLookups().slice(0, 6);
-  const quickLookupHtml = `
-    <div class="quick-lookup-card">
-      <form id="todayLookupForm" class="quick-lookup-form">
-        <div class="quick-lookup-input-wrap">
-          <span class="quick-lookup-icon" aria-hidden="true">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-              <circle cx="11" cy="11" r="7.5"></circle>
-              <line x1="20" y1="20" x2="16.5" y2="16.5"></line>
-            </svg>
-          </span>
-          <input id="todayLookupInput" type="search" enterkeyhint="search" class="ios-input quick-lookup-input" placeholder="Look up any word or phrase…" autocomplete="off" autocorrect="off" spellcheck="false" />
-        </div>
-        <button type="submit" class="quick-lookup-go">Look Up</button>
-      </form>
-      ${
-        recents.length > 0
-          ? `<div class="quick-lookup-recents">
-              <span class="quick-lookup-recents-lbl">Recent:</span>
-              ${recents
-                .map(
-                  (r) =>
-                    `<button type="button" class="chip" data-today-lookup="${escapeHtml(r.word)}">${escapeHtml(r.word)}</button>`
-                )
-                .join('')}
-            </div>`
-          : ''
-      }
-    </div>
-  `;
-
-  function wireTodayQuickLookup() {
-    document.getElementById('todayLookupForm')?.addEventListener('submit', (e) => {
-      e.preventDefault();
-      const inp = document.getElementById('todayLookupInput');
-      const q = String(inp?.value || '').trim();
-      if (inp) {
-        inp.value = '';
-        inp.blur();
-      }
-      iosLookupSheet.open(q);
-    });
-    viewToday.querySelectorAll('button[data-today-lookup]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        iosLookupSheet.open(btn.dataset.todayLookup || '');
-      });
-    });
-  }
-
   if (total === 0) {
     viewToday.innerHTML = `
-      ${quickLookupHtml}
       ${syncNudgeHtml}
       <div class="empty-card">
         <div class="empty-title">Your mobile vocab coach is ready</div>
         <div class="empty-desc">
-          Look up any English word above, sync saved words from <strong>Steven-Look-up</strong>, or tap <strong>+</strong> to add your first word.
+          Use the <strong>Look Up</strong> tab to save new words, sync from Chrome/Safari, or tap <strong>+</strong> above to add your first word.
         </div>
         <button type="button" id="todayEmptyAddBtn" class="btn-primary-lg" style="margin-top:6px;">+ Add First Word</button>
       </div>
     `;
-    wireTodayQuickLookup();
     document.getElementById('todayConnectSyncBtn')?.addEventListener('click', () => switchTab('sync'));
     document.getElementById('todayEmptyAddBtn')?.addEventListener('click', () => openWordSheet(null));
     return;
   }
 
   viewToday.innerHTML = `
-    ${quickLookupHtml}
     <div class="hero-review-card">
       <div class="hero-top">
         <div>
@@ -646,7 +601,6 @@ function renderTodayView() {
     ${syncNudgeHtml}
   `;
 
-  wireTodayQuickLookup();
   document.getElementById('todayConnectSyncBtn')?.addEventListener('click', () => switchTab('sync'));
   document.getElementById('todayStartReviewBtn')?.addEventListener('click', () => {
     practiceSubTab = 'flashcards';
@@ -1761,7 +1715,9 @@ function renderVocabView() {
   `;
 
   document.getElementById('vocabLookupQueryBtn')?.addEventListener('click', () => {
-    iosLookupSheet.open(vocabSearch.trim());
+    const q = vocabSearch.trim();
+    switchTab('lookup');
+    iosLookupPage.lookup(q);
   });
   document.getElementById('vocabNewColBtn')?.addEventListener('click', () => {
     openCollectionSheet(null);
@@ -1965,14 +1921,27 @@ function renderSyncView() {
     }
 
     <div class="card">
-      <div class="section-title">✦ AI Sentence Coach &amp; US Voice (Local Only)</div>
+      <div class="section-title">✦ AI &amp; US Voice (Local Only)</div>
       <div style="font-size:12.5px;color:var(--text-muted);">
         Stored only on this iPhone — never uploaded to GitHub. US English API TTS only (no Google Speech).
       </div>
 
+      ${(() => {
+        const activeTtsProv =
+          resolveTtsProvider(settings) ||
+          (settings.ttsProvider && settings.ttsProvider !== 'auto' ? settings.ttsProvider : 'openai');
+        const voiceList = TTS_VOICES[activeTtsProv] || TTS_VOICES.openai;
+        const currentVoice = getActiveTtsVoice(activeTtsProv, settings);
+        const provLabelMap = {
+          openai: 'OpenAI US Voice',
+          groq: 'Groq Orpheus US Voice',
+          elevenlabs: 'ElevenLabs US Voice',
+        };
+        const curRate = Number(settings.ttsRate) || 0.95;
+        return `
       <div class="two-col">
         <div class="field-group">
-          <label for="setAiProvider" class="field-label">AI Coach Engine</label>
+          <label for="setAiProvider" class="field-label">AI Engine</label>
           <select id="setAiProvider" class="ios-select" style="font-size:14px;">
             <option value="auto" ${settings.aiProvider === 'auto' ? 'selected' : ''}>Auto</option>
             <option value="openai" ${settings.aiProvider === 'openai' ? 'selected' : ''}>OpenAI</option>
@@ -1982,7 +1951,7 @@ function renderSyncView() {
           </select>
         </div>
         <div class="field-group">
-          <label for="setTtsProvider" class="field-label">US Voice (TTS)</label>
+          <label for="setTtsProvider" class="field-label">US Voice Engine</label>
           <select id="setTtsProvider" class="ios-select" style="font-size:14px;">
             <option value="auto" ${settings.ttsProvider === 'auto' ? 'selected' : ''}>Auto</option>
             <option value="openai" ${settings.ttsProvider === 'openai' ? 'selected' : ''}>OpenAI TTS</option>
@@ -1993,11 +1962,53 @@ function renderSyncView() {
       </div>
 
       <div class="field-group">
-        <label for="setOpenAiKey" class="field-label">OpenAI API Key (Coach + US TTS)</label>
+        <label for="setTtsVoice" class="field-label">${provLabelMap[activeTtsProv] || 'US Voice'}</label>
+        <div class="inline-field">
+          <select id="setTtsVoice" class="ios-select" style="flex:1;font-size:14px;" data-voice-prov="${escapeHtml(activeTtsProv)}">
+            ${voiceList
+              .map(
+                (v) =>
+                  `<option value="${escapeHtml(v.id)}" ${currentVoice === v.id ? 'selected' : ''}>${escapeHtml(v.name)}</option>`
+              )
+              .join('')}
+            ${
+              !voiceList.some((v) => v.id === currentVoice)
+                ? `<option value="${escapeHtml(currentVoice)}" selected>Custom (${escapeHtml(currentVoice.slice(0, 12))})</option>`
+                : ''
+            }
+          </select>
+          <button id="testTtsVoiceBtn" type="button" class="btn-outline-sm">🔊 Test</button>
+        </div>
+      </div>
+
+      ${
+        activeTtsProv === 'elevenlabs'
+          ? `<div class="field-group">
+              <label for="setElevenCustomVoice" class="field-label">Custom ElevenLabs Voice ID (optional)</label>
+              <input id="setElevenCustomVoice" type="text" class="ios-input" value="${escapeHtml(settings.elevenlabsTtsVoice || '')}" placeholder="e.g. EXAVITQu4vr4xnSDxMaL" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" />
+            </div>`
+          : ''
+      }
+
+      <div class="field-group">
+        <label for="setTtsRate" class="field-label">Speaking Speed</label>
+        <select id="setTtsRate" class="ios-select" style="font-size:14px;">
+          <option value="0.75" ${Math.abs(curRate - 0.75) < 0.03 ? 'selected' : ''}>0.75× Slower (Careful)</option>
+          <option value="0.85" ${Math.abs(curRate - 0.85) < 0.03 ? 'selected' : ''}>0.85× Clear</option>
+          <option value="0.95" ${Math.abs(curRate - 0.95) < 0.03 ? 'selected' : ''}>0.95× Natural (Default)</option>
+          <option value="1.05" ${Math.abs(curRate - 1.05) < 0.03 ? 'selected' : ''}>1.05× Conversational</option>
+          <option value="1.15" ${Math.abs(curRate - 1.15) < 0.03 ? 'selected' : ''}>1.15× Fast</option>
+        </select>
+      </div>
+        `;
+      })()}
+
+      <div class="field-group">
+        <label for="setOpenAiKey" class="field-label">OpenAI API Key (Lookup + Coach + US TTS)</label>
         <input id="setOpenAiKey" type="text" class="ios-input" value="${escapeHtml(settings.openaiApiKey || '')}" placeholder="sk-…" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" />
       </div>
       <div class="field-group">
-        <label for="setGroqKey" class="field-label">Groq API Key (Coach + Orpheus US TTS)</label>
+        <label for="setGroqKey" class="field-label">Groq API Key (Lookup + Coach + Orpheus US TTS)</label>
         <input id="setGroqKey" type="text" class="ios-input" value="${escapeHtml(settings.groqApiKey || '')}" placeholder="gsk_…" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" />
       </div>
       <div class="field-group">
@@ -2005,11 +2016,11 @@ function renderSyncView() {
         <input id="setElevenKey" type="text" class="ios-input" value="${escapeHtml(settings.elevenlabsApiKey || '')}" placeholder="sk_…" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" />
       </div>
       <div class="field-group">
-        <label for="setGeminiKey" class="field-label">Gemini API Key (Coach)</label>
+        <label for="setGeminiKey" class="field-label">Gemini API Key (Lookup + Coach)</label>
         <input id="setGeminiKey" type="text" class="ios-input" value="${escapeHtml(settings.geminiApiKey || '')}" placeholder="AIza…" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" />
       </div>
       <div class="field-group">
-        <label for="setGrokKey" class="field-label">xAI Grok API Key (Coach)</label>
+        <label for="setGrokKey" class="field-label">xAI Grok API Key (Lookup + Coach)</label>
         <input id="setGrokKey" type="text" class="ios-input" value="${escapeHtml(settings.grokApiKey || '')}" placeholder="xai-…" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" />
       </div>
       <button id="saveAiSettingsBtn" type="button" class="btn-secondary-lg">Save AI &amp; Voice Settings</button>
@@ -2036,7 +2047,7 @@ function renderSyncView() {
         </div>
       </div>
       <div class="field-group" style="margin-top:8px;">
-        <label for="setAiStyle" class="field-label">AI Coach Style / Level</label>
+        <label for="setAiStyle" class="field-label">AI Explanation &amp; Coach Style</label>
         <select id="setAiStyle" class="ios-select" style="font-size:14px;">
           <option value="everyday" ${(settings.aiStyle || 'everyday') === 'everyday' ? 'selected' : ''}>Everyday Spoken American</option>
           <option value="intermediate" ${settings.aiStyle === 'intermediate' ? 'selected' : ''}>Intermediate Learner (B1–B2)</option>
@@ -2104,16 +2115,76 @@ function renderSyncView() {
     await runSyncNow({ silent: false, token, gistId });
   });
 
-  document.getElementById('saveAiSettingsBtn')?.addEventListener('click', () => {
+  function readAndPersistAiVoiceFields() {
+    const voiceSel = document.getElementById('setTtsVoice');
+    const provForVoice = voiceSel?.dataset.voiceProv || 'openai';
+    const voiceKey = getVoiceSettingKey(provForVoice);
+    const customEleven = document.getElementById('setElevenCustomVoice')?.value?.trim();
+    const chosenVoice =
+      provForVoice === 'elevenlabs' && customEleven ? customEleven : voiceSel?.value;
+
     settings = updateSettings({
-      aiProvider: document.getElementById('setAiProvider').value,
-      ttsProvider: document.getElementById('setTtsProvider').value,
-      openaiApiKey: document.getElementById('setOpenAiKey').value.trim(),
-      groqApiKey: document.getElementById('setGroqKey').value.trim(),
-      elevenlabsApiKey: document.getElementById('setElevenKey').value.trim(),
-      geminiApiKey: document.getElementById('setGeminiKey').value.trim(),
-      grokApiKey: document.getElementById('setGrokKey').value.trim(),
+      aiProvider: document.getElementById('setAiProvider')?.value || settings.aiProvider,
+      ttsProvider: document.getElementById('setTtsProvider')?.value || settings.ttsProvider,
+      ...(chosenVoice ? { [voiceKey]: chosenVoice } : {}),
+      ttsRate: Number(document.getElementById('setTtsRate')?.value) || 0.95,
+      openaiApiKey: document.getElementById('setOpenAiKey')?.value.trim() ?? settings.openaiApiKey,
+      groqApiKey: document.getElementById('setGroqKey')?.value.trim() ?? settings.groqApiKey,
+      elevenlabsApiKey:
+        document.getElementById('setElevenKey')?.value.trim() ?? settings.elevenlabsApiKey,
+      geminiApiKey: document.getElementById('setGeminiKey')?.value.trim() ?? settings.geminiApiKey,
+      grokApiKey: document.getElementById('setGrokKey')?.value.trim() ?? settings.grokApiKey,
     });
+  }
+
+  document.getElementById('setTtsProvider')?.addEventListener('change', () => {
+    readAndPersistAiVoiceFields();
+    renderSyncView();
+  });
+
+  document.getElementById('setTtsVoice')?.addEventListener('change', (e) => {
+    const prov = e.target.dataset.voiceProv || 'openai';
+    const key = getVoiceSettingKey(prov);
+    settings = updateSettings({ [key]: e.target.value });
+    const customInput = document.getElementById('setElevenCustomVoice');
+    if (customInput && prov === 'elevenlabs') customInput.value = e.target.value;
+    showToast('Updated US Voice ✓');
+  });
+
+  document.getElementById('setElevenCustomVoice')?.addEventListener('change', (e) => {
+    const val = e.target.value.trim();
+    if (val) {
+      settings = updateSettings({ elevenlabsTtsVoice: val });
+      showToast('Saved custom ElevenLabs voice ✓');
+    }
+  });
+
+  document.getElementById('setTtsRate')?.addEventListener('change', (e) => {
+    settings = updateSettings({ ttsRate: Number(e.target.value) || 0.95 });
+    showToast(`Voice speed: ${settings.ttsRate}×`);
+  });
+
+  document.getElementById('testTtsVoiceBtn')?.addEventListener('click', async () => {
+    readAndPersistAiVoiceFields();
+    const btn = document.getElementById('testTtsVoiceBtn');
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = '…';
+    }
+    try {
+      const res = await speakUsText("Welcome back! Let's practice American English.", '', settings);
+      if (!res?.ok) showToast(res?.error || 'Add an OpenAI, Groq, or ElevenLabs key first');
+    } finally {
+      if (btn) {
+        btn.disabled = false;
+        btn.textContent = '🔊 Test';
+      }
+    }
+  });
+
+  document.getElementById('saveAiSettingsBtn')?.addEventListener('click', () => {
+    readAndPersistAiVoiceFields();
+    renderSyncView();
     showToast('Saved AI & US Voice settings ✓');
   });
 
@@ -2462,30 +2533,30 @@ const iosPdfReader = createIosPdfReader(viewPdf, {
   showToast,
 });
 
-const iosLookupSheet = createIosLookupSheet({
+const iosLookupPage = createIosLookupPage(viewLookup, {
   getSettings: () => settings,
   getVocabulary: () => vocabulary,
   getCollections: () => collections,
-  setActiveCollectionId: (id) => {
-    settings = updateSettings({ activeCollectionId: id || '' });
+  updateSettings: (patch) => {
+    settings = updateSettings(patch);
+    return settings;
   },
   saveWord: (payload) => {
     saveWord(payload);
     refreshLocalState();
-    renderActiveView();
     scheduleAutoSync();
   },
   openEditWord: (item) => openWordSheet(item),
-  openSyncSettings: () => switchTab('sync'),
-  onRecentChange: () => {
-    if (activeTab === 'today') renderTodayView();
-  },
+  openSettings: () => switchTab('sync'),
   showToast,
 });
 
+let lastNonSyncTab = 'lookup';
+
 function renderActiveView() {
   updateHeaderChrome();
-  if (activeTab === 'today') renderTodayView();
+  if (activeTab === 'lookup') iosLookupPage.render();
+  else if (activeTab === 'today') renderTodayView();
   else if (activeTab === 'practice') renderPracticeView();
   else if (activeTab === 'pdf') iosPdfReader.render();
   else if (activeTab === 'vocab') renderVocabView();
@@ -2493,12 +2564,14 @@ function renderActiveView() {
 }
 
 function switchTab(next) {
+  if (next !== 'sync') lastNonSyncTab = next;
   activeTab = next;
   tabButtons.forEach((b) => {
     const isSel = b.dataset.tab === activeTab;
     b.classList.toggle('active', isSel);
     b.setAttribute('aria-selected', String(isSel));
   });
+  viewLookup.classList.toggle('active', activeTab === 'lookup');
   viewToday.classList.toggle('active', activeTab === 'today');
   viewPractice.classList.toggle('active', activeTab === 'practice');
   viewPdf.classList.toggle('active', activeTab === 'pdf');
@@ -2516,7 +2589,9 @@ tabButtons.forEach((btn) => {
   btn.addEventListener('click', () => switchTab(btn.dataset.tab));
 });
 
-topLookupBtn?.addEventListener('click', () => iosLookupSheet.open());
+topSettingsBtn?.addEventListener('click', () => {
+  switchTab(activeTab === 'sync' ? lastNonSyncTab : 'sync');
+});
 topSyncBtn.addEventListener('click', () => runSyncNow({ silent: false }));
 
 document.addEventListener('visibilitychange', () => {

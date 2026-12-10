@@ -33,6 +33,48 @@ export function resolveAiProvider(settings) {
   return null;
 }
 
+export const TTS_VOICES = {
+  openai: [
+    { id: 'alloy', name: 'Alloy (Balanced US)' },
+    { id: 'nova', name: 'Nova (Warm US)' },
+    { id: 'coral', name: 'Coral (Bright US)' },
+    { id: 'sage', name: 'Sage (Calm US)' },
+    { id: 'shimmer', name: 'Shimmer (Soft US)' },
+    { id: 'ash', name: 'Ash (Clear US)' },
+    { id: 'echo', name: 'Echo (Smooth US)' },
+    { id: 'onyx', name: 'Onyx (Deep US)' },
+    { id: 'fable', name: 'Fable (Expressive)' },
+    { id: 'marin', name: 'Marin (Natural US)' },
+    { id: 'cedar', name: 'Cedar (Warm Deep US)' },
+  ],
+  groq: [
+    { id: 'autumn', name: 'Autumn (Warm US)' },
+    { id: 'diana', name: 'Diana (Clear US)' },
+    { id: 'hannah', name: 'Hannah (Friendly US)' },
+    { id: 'austin', name: 'Austin (Natural US)' },
+    { id: 'daniel', name: 'Daniel (Steady US)' },
+    { id: 'troy', name: 'Troy (Deep US)' },
+  ],
+  elevenlabs: [
+    { id: 'EXAVITQu4vr4xnSDxMaL', name: 'Sarah (Natural US)' },
+    { id: '21m00Tcm4TlvDq8ikWAM', name: 'Rachel (Calm US)' },
+    { id: 'pNInz6obpgDQGcFmaJgB', name: 'Adam (Deep US)' },
+    { id: 'TxGEqnHWrfWFTfGW9XjX', name: 'Josh (Clear US)' },
+  ],
+};
+
+export function getVoiceSettingKey(provider) {
+  if (provider === 'groq') return 'groqTtsVoice';
+  if (provider === 'elevenlabs') return 'elevenlabsTtsVoice';
+  return 'openaiTtsVoice';
+}
+
+export function getActiveTtsVoice(provider, settings) {
+  if (provider === 'groq') return settings?.groqTtsVoice || 'autumn';
+  if (provider === 'elevenlabs') return settings?.elevenlabsTtsVoice || 'EXAVITQu4vr4xnSDxMaL';
+  return settings?.openaiTtsVoice || 'alloy';
+}
+
 export function resolveTtsProvider(settings) {
   const pref = settings?.ttsProvider || 'auto';
   const has = {
@@ -313,7 +355,8 @@ export async function speakUsText(text, audioUrl, settings, fetchImpl = fetch) {
     };
   }
 
-  const cacheKey = `${provider}:${clean.toLowerCase()}`;
+  const activeVoice = getActiveTtsVoice(provider, settings);
+  const cacheKey = `${provider}:${activeVoice}:${clean.toLowerCase()}`;
   if (AUDIO_CACHE.has(cacheKey)) {
     try {
       await playAudioSrc(AUDIO_CACHE.get(cacheKey), rate);
