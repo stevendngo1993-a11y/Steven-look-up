@@ -1821,18 +1821,18 @@ body.theme-dark .pdf-ios-page-wrap canvas {
 }
 
 .lookup-card-text {
-  font-size: 14px;
+  font-size: calc(14px * var(--lookup-fs, 1));
   line-height: 1.5;
 }
 
 .lookup-vi-main {
-  font-size: 15px;
+  font-size: calc(15px * var(--lookup-fs, 1));
   font-weight: 750;
   line-height: 1.38;
 }
 
 .lookup-vi-sub {
-  font-size: 13px;
+  font-size: calc(13px * var(--lookup-fs, 1));
   margin-top: 4px;
   opacity: 0.92;
   line-height: 1.45;
@@ -1856,7 +1856,7 @@ body.theme-dark .pdf-ios-page-wrap canvas {
 }
 
 .lookup-example-text {
-  font-size: 13px;
+  font-size: calc(13px * var(--lookup-fs, 1));
   font-style: italic;
   opacity: 0.92;
   line-height: 1.45;
@@ -2235,6 +2235,59 @@ body.theme-dark .pdf-ios-page-wrap canvas {
   padding-top: 10px;
   border-top: 1px solid var(--border);
 }
+
+/* v2.2.2 Lookup Definition Text Size Controls */
+.pdf-card-block {
+  font-size: calc(13.5px * var(--lookup-fs, 1));
+}
+
+.lookup-extra-item {
+  font-size: calc(13px * var(--lookup-fs, 1));
+}
+
+.lp-toolbar-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.lp-size-pill {
+  display: inline-flex;
+  align-items: center;
+  min-height: 30px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  overflow: hidden;
+}
+
+.lp-size-btn {
+  border: none;
+  background: transparent;
+  color: var(--text-strong);
+  font-size: 12px;
+  font-weight: 700;
+  padding: 4px 8px;
+  min-height: 28px;
+  cursor: pointer;
+}
+
+.lp-size-btn:active {
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}
+
+.lp-size-btn:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.lp-size-sep {
+  width: 1px;
+  height: 14px;
+  background: var(--border);
+}
+
 
 
 

@@ -33,6 +33,7 @@ export const VALID_MASTERIES = ['new', 'learning', 'active', 'mastered'];
 export const DEFAULT_SETTINGS = {
   theme: 'system', // 'system' | 'light' | 'calm' | 'dark'
   langOrder: 'en-first', // 'en-first' | 'vi-first'
+  lookupFontScale: 1, // 0.85 .. 1.45
   autoPronounceFlashcards: false,
   ttsRate: 0.95,
   activeCollectionId: '',

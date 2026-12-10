@@ -109,7 +109,14 @@ export function createIosLookupPage(containerEl, hooks) {
               <button id="lpBackBtn" type="button" class="lp-pill-btn hidden">← Back</button>
               <button id="lpCtxToggleBtn" type="button" class="lp-pill-btn">+ Context</button>
             </div>
-            <div id="lpVoiceWrap" class="lp-voice-wrap"></div>
+            <div class="lp-toolbar-right">
+              <div class="lp-size-pill" role="group" aria-label="Definition text size">
+                <button id="lpFontDownBtn" type="button" class="lp-size-btn" title="Smaller text" aria-label="Smaller definition text">A−</button>
+                <span class="lp-size-sep" aria-hidden="true"></span>
+                <button id="lpFontUpBtn" type="button" class="lp-size-btn" title="Larger text" aria-label="Larger definition text">A+</button>
+              </div>
+              <div id="lpVoiceWrap" class="lp-voice-wrap"></div>
+            </div>
           </div>
 
           <div id="lpCtxWrap" class="hidden">
@@ -129,7 +136,16 @@ export function createIosLookupPage(containerEl, hooks) {
     wireShellEvents();
   }
 
+  function renderFontSizeButtons() {
+    const scale = Number(hooks.getSettings()?.lookupFontScale) || 1;
+    const downBtn = el('lpFontDownBtn');
+    const upBtn = el('lpFontUpBtn');
+    if (downBtn) downBtn.disabled = scale <= 0.86;
+    if (upBtn) upBtn.disabled = scale >= 1.44;
+  }
+
   function renderVoiceControl() {
+    renderFontSizeButtons();
     const wrap = el('lpVoiceWrap');
     if (!wrap) return;
     const settings = hooks.getSettings() || {};
@@ -500,6 +516,17 @@ export function createIosLookupPage(containerEl, hooks) {
       const prev = historyStack.pop();
       if (prev) runLookup(prev.word, prev.contextSentence, { pushHistory: false });
     });
+
+    const stepFontScale = (delta) => {
+      const cur = Number(hooks.getSettings()?.lookupFontScale) || 1;
+      const next = Math.max(0.85, Math.min(1.45, Math.round((cur + delta) * 100) / 100));
+      if (Math.abs(next - cur) < 0.01) return;
+      hooks.updateSettings?.({ lookupFontScale: next });
+      renderFontSizeButtons();
+      hooks.showToast?.(`Text size: ${Math.round(next * 100)}%`);
+    };
+    el('lpFontDownBtn')?.addEventListener('click', () => stepFontScale(-0.15));
+    el('lpFontUpBtn')?.addEventListener('click', () => stepFontScale(0.15));
 
     ctxToggle.addEventListener('click', () => {
       ctxOpen = !ctxOpen;

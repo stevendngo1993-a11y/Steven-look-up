@@ -181,6 +181,11 @@ function applyTheme(themeMode) {
   }
 }
 
+function applyLookupFontScale(scale) {
+  const num = Math.max(0.85, Math.min(1.45, Number(scale) || 1));
+  document.documentElement.style.setProperty('--lookup-fs', String(num));
+}
+
 darkMedia?.addEventListener?.('change', () => {
   if ((settings.theme || 'system') === 'system') applyTheme('system');
 });
@@ -2046,6 +2051,27 @@ function renderSyncView() {
         </div>
       </div>
       <div class="field-group" style="margin-top:8px;">
+        <label for="setLookupFontScale" class="field-label">Lookup Definition Text Size</label>
+        <select id="setLookupFontScale" class="ios-select" style="font-size:14px;">
+          ${(() => {
+            const fs = Number(settings.lookupFontScale) || 1;
+            const opts = [
+              [0.85, 'Small (85%)'],
+              [1.0, 'Default (100%)'],
+              [1.15, 'Large (115%)'],
+              [1.3, 'Extra Large (130%)'],
+              [1.45, 'Huge (145%)'],
+            ];
+            return opts
+              .map(
+                ([val, label]) =>
+                  `<option value="${val}" ${Math.abs(fs - val) < 0.04 ? 'selected' : ''}>${label}</option>`
+              )
+              .join('');
+          })()}
+        </select>
+      </div>
+      <div class="field-group" style="margin-top:8px;">
         <label for="setAiStyle" class="field-label">AI Explanation &amp; Coach Style</label>
         <select id="setAiStyle" class="ios-select" style="font-size:14px;">
           <option value="everyday" ${(settings.aiStyle || 'everyday') === 'everyday' ? 'selected' : ''}>Everyday Spoken American</option>
@@ -2195,6 +2221,13 @@ function renderSyncView() {
   document.getElementById('setLangOrder')?.addEventListener('change', (e) => {
     settings = updateSettings({ langOrder: e.target.value });
     showToast('Updated explanation order');
+  });
+
+  document.getElementById('setLookupFontScale')?.addEventListener('change', (e) => {
+    const scale = Number(e.target.value) || 1;
+    settings = updateSettings({ lookupFontScale: scale });
+    applyLookupFontScale(scale);
+    showToast(`Lookup text size: ${Math.round(scale * 100)}%`);
   });
 
   document.getElementById('setAiStyle')?.addEventListener('change', (e) => {
@@ -2538,6 +2571,9 @@ const iosLookupPage = createIosLookupPage(viewLookup, {
   getCollections: () => collections,
   updateSettings: (patch) => {
     settings = updateSettings(patch);
+    if (patch?.lookupFontScale !== undefined) {
+      applyLookupFontScale(settings.lookupFontScale);
+    }
     return settings;
   },
   saveWord: (payload) => {
@@ -2614,6 +2650,7 @@ if ('serviceWorker' in navigator && /^https?:$/i.test(window.location.protocol))
 
 // Initial boot
 applyTheme(settings.theme);
+applyLookupFontScale(settings.lookupFontScale);
 refreshLocalState();
 renderActiveView();
 
