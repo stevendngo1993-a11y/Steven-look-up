@@ -403,13 +403,16 @@ export async function speakUsText(text, audioUrl, settings, fetchImpl = fetch) {
  * Uses Free Dictionary API (US audio + IPA + definition) + MyMemory EN->VI.
  */
 export async function autoFillWordOnMobile(rawWord, fetchImpl = fetch) {
-  const query = String(rawWord || '').trim();
+  const query = String(rawWord || '').trim().replace(/\s+/g, ' ');
   if (!query) return { ok: false };
 
+  const isSingleOrShort = query.split(/\s+/).length <= 3;
   const [dictRes, trRes] = await Promise.all([
-    fetchImpl(`https://api.dictionaryapi.dev/api/v2/entries/en/${encodeURIComponent(query)}`)
-      .then((r) => (r.ok ? r.json() : null))
-      .catch(() => null),
+    isSingleOrShort
+      ? fetchImpl(`https://api.dictionaryapi.dev/api/v2/entries/en/${encodeURIComponent(query)}`)
+          .then((r) => (r.ok ? r.json() : null))
+          .catch(() => null)
+      : Promise.resolve(null),
     fetchImpl(
       `https://api.mymemory.translated.net/get?q=${encodeURIComponent(query)}&langpair=en|vi`
     )
@@ -422,6 +425,8 @@ export async function autoFillWordOnMobile(rawWord, fetchImpl = fetch) {
   let definition = '';
   let audioUrl = '';
   let example = '';
+  const extraMeanings = [];
+  const synonyms = [];
 
   if (Array.isArray(dictRes) && dictRes[0]) {
     const entry = dictRes[0];
@@ -429,13 +434,39 @@ export async function autoFillWordOnMobile(rawWord, fetchImpl = fetch) {
     const usPh = phonetics.find((p) => /-us\b|us\.mp3/i.test(p?.audio || ''));
     const anyPh = phonetics.find((p) => p?.text || p?.audio);
     phonetic = entry.phonetic || usPh?.text || anyPh?.text || '';
-    audioUrl = usPh?.audio || phonetics.find((p) => p?.audio && !/-uk\b|uk\.mp3/i.test(p.audio))?.audio || '';
-    const firstMeaning = entry.meanings?.[0];
-    if (firstMeaning) {
-      partOfSpeech = firstMeaning.partOfSpeech || '';
-      const firstDef = firstMeaning.definitions?.[0];
-      definition = firstDef?.definition || '';
-      example = firstDef?.example || '';
+    audioUrl =
+      usPh?.audio ||
+      phonetics.find((p) => p?.audio && !/-uk\b|uk\.mp3/i.test(p.audio))?.audio ||
+      '';
+
+    const meanings = Array.isArray(entry.meanings) ? entry.meanings : [];
+    for (const m of meanings) {
+      const pos = m.partOfSpeech || '';
+      if (Array.isArray(m.synonyms)) {
+        for (const s of m.synonyms) {
+          if (s && !synonyms.includes(s) && synonyms.length < 6) synonyms.push(s);
+        }
+      }
+      const defs = Array.isArray(m.definitions) ? m.definitions : [];
+      for (const d of defs) {
+        if (!d?.definition) continue;
+        if (!definition) {
+          partOfSpeech = pos;
+          definition = d.definition;
+          example = d.example || '';
+        } else if (extraMeanings.length < 3) {
+          extraMeanings.push({
+            partOfSpeech: pos,
+            definition: d.definition,
+            example: d.example || '',
+          });
+        }
+        if (Array.isArray(d.synonyms)) {
+          for (const s of d.synonyms) {
+            if (s && !synonyms.includes(s) && synonyms.length < 6) synonyms.push(s);
+          }
+        }
+      }
     }
   }
 
@@ -451,5 +482,150 @@ export async function autoFillWordOnMobile(rawWord, fetchImpl = fetch) {
     vietnamese: cleanVi,
     example,
     audioUrl,
+    extraMeanings,
+    synonyms,
   };
+}
+
+/**
+ * Contextual EN<->VI explanation for iOS PWA Quick Lookup & PDF Reader
+ * using the user's configured AI provider (OpenAI, Groq, xAI Grok, or Gemini).
+ */
+export async function explainWordOnMobile(
+  { word = '', contextSentence = '' },
+  settings,
+  fetchImpl = fetch
+) {
+  const cleanWord = String(word || '').trim().replace(/\s+/g, ' ');
+  if (!cleanWord) return { ok: false, error: 'Empty word.' };
+  const provider = resolveAiProvider(settings);
+  if (!provider) return { ok: false, unconfigured: true };
+
+  const styleMap = {
+    everyday: 'Natural everyday spoken American English.',
+    intermediate: 'Clear intermediate B1/B2 English.',
+    advanced: 'Advanced C1/C2 nuance and idioms.',
+    business: 'Workplace, tech & business American English.',
+    ielts: 'Academic / IELTS Band 7.5+ phrasing.',
+  };
+  const ctxLine = contextSentence
+    ? `Context sentence: "${String(contextSentence).slice(0, 260)}"`
+    : 'No context sentence provided — explain its most common everyday American English usage.';
+  const prompt = [
+    `Explain "${cleanWord}" for a Vietnamese English learner. Style: ${styleMap[settings?.aiStyle] || styleMap.everyday}`,
+    ctxLine,
+    'Reply in EXACTLY these 6 lines (plain text, no markdown bold, no bullet lists):',
+    'Simple Definition: 1 crisp everyday English definition in this exact sense',
+    'Collocations: 2-3 natural everyday collocations or short phrases separated by " | "',
+    'In This Context: 1 short English sentence explaining how/when native speakers use it (or how it works in the context sentence)',
+    'Vietnamese Meaning: Nghĩa tiếng Việt ngắn gọn sát ngữ cảnh (2-8 từ)',
+    'Vietnamese Context: 1 câu tiếng Việt giải thích sắc thái / cách dùng thực tế',
+    'Everyday Example: 1 brand-new short (8-15 words) modern American English example sentence',
+  ]
+    .filter(Boolean)
+    .join('\n');
+
+  try {
+    let rawText = '';
+    let providerLabel = '';
+    if (provider === 'gemini') {
+      const apiKey = cleanKey(settings.geminiApiKey);
+      const model = settings.geminiExplainModel || 'gemini-2.5-flash';
+      providerLabel = `Gemini (${model})`;
+      const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
+      const res = await fetchImpl(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          contents: [{ role: 'user', parts: [{ text: prompt }] }],
+          generationConfig: { temperature: 0.3, maxOutputTokens: 520 },
+        }),
+      });
+      if (!res.ok) throw new Error(`Gemini error (${res.status})`);
+      const data = await res.json();
+      rawText = (data?.candidates?.[0]?.content?.parts || [])
+        .map((p) => p?.text || '')
+        .join('\n')
+        .trim();
+    } else {
+      const cfg = {
+        openai: {
+          url: 'https://api.openai.com/v1/chat/completions',
+          key: cleanKey(settings.openaiApiKey),
+          model: settings.openaiExplainModel || 'gpt-6-luna',
+          label: 'OpenAI',
+        },
+        groq: {
+          url: 'https://api.groq.com/openai/v1/chat/completions',
+          key: cleanKey(settings.groqApiKey),
+          model: settings.groqExplainModel || 'openai/gpt-oss-120b',
+          label: 'Groq',
+        },
+        grok: {
+          url: 'https://api.x.ai/v1/chat/completions',
+          key: cleanKey(settings.grokApiKey),
+          model: settings.grokExplainModel || 'grok-2-latest',
+          label: 'xAI Grok',
+        },
+      }[provider];
+
+      providerLabel = `${cfg.label} (${cfg.model})`;
+      const isOpenAiReasoning =
+        provider === 'openai' && /^(gpt-5|gpt-6|o1|o3|o4|chatgpt-)/i.test(cfg.model);
+      const res = await fetchImpl(cfg.url, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${cfg.key}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          model: cfg.model,
+          messages: [
+            { role: 'system', content: 'You are a concise bilingual English-Vietnamese ESL coach.' },
+            { role: 'user', content: prompt },
+          ],
+          ...(isOpenAiReasoning
+            ? { max_completion_tokens: 900 }
+            : { temperature: 0.3, max_tokens: 460 }),
+        }),
+      });
+      if (!res.ok) throw new Error(`${cfg.label} error (${res.status})`);
+      const data = await res.json();
+      rawText = String(data?.choices?.[0]?.message?.content || '').trim();
+    }
+
+    const clean = rawText
+      .replace(/<think>[\s\S]*?<\/think>/gi, '')
+      .replace(/\r\n/g, '\n')
+      .replace(/\*\*/g, '')
+      .trim();
+
+    const extract = (label) => {
+      const m = clean.match(
+        new RegExp(`(?:^|\\n)\\s*(?:[-*]\\s*)?(?:${label})\\s*[:：]\\s*(.+)`, 'i')
+      );
+      return m?.[1] ? m[1].trim() : '';
+    };
+    const rawCollocs = extract('Collocations|Common Collocations');
+    const collocations = rawCollocs
+      ? rawCollocs
+          .split(/\s*[|•;,]\s*/)
+          .map((s) => s.replace(/^["'`]+|["'`]+$/g, '').trim())
+          .filter((s) => s.length >= 2 && s.length <= 60)
+          .slice(0, 4)
+      : [];
+
+    return {
+      ok: Boolean(clean),
+      providerLabel,
+      simpleDef: extract('Simple Definition'),
+      collocations,
+      inCtx: extract('In This Context'),
+      viMean: extract('Vietnamese Meaning'),
+      viCtx: extract('Vietnamese Context'),
+      exampleSent: extract('Everyday Example').replace(/^["“]|["”]$/g, ''),
+    };
+  } catch (err) {
+    return { ok: false, error: err?.message || 'AI explanation failed.' };
+  }
 }

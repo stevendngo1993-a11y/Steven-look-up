@@ -14,6 +14,7 @@ export const STORAGE_KEYS = {
   DELETED_KEYS: 'steven_ios_deleted_keys_v1',
   DELETED_COLLECTIONS: 'steven_ios_deleted_collections_v1',
   SYNC_META: 'steven_ios_sync_meta_v1',
+  RECENT_LOOKUPS: 'steven_ios_recent_lookups_v1',
 };
 
 export const SITUATION_TAGS = ['Work', 'Daily Talk', 'Movies', 'Writing', 'Tech'];
@@ -34,6 +35,7 @@ export const DEFAULT_SETTINGS = {
   langOrder: 'en-first', // 'en-first' | 'vi-first'
   autoPronounceFlashcards: false,
   ttsRate: 0.95,
+  activeCollectionId: '',
   // Sync (local only, never uploaded)
   gistToken: '',
   gistId: '',
@@ -687,3 +689,27 @@ export function importVocabularyItems(rawItems) {
   if (toAdd.length > 0) setVocabulary([...toAdd, ...list]);
   return { added, skipped };
 }
+
+export function getRecentLookups() {
+  const list = readJson(STORAGE_KEYS.RECENT_LOOKUPS, []);
+  return Array.isArray(list) ? list : [];
+}
+
+export function addRecentLookup(word, vietnamese = '') {
+  const clean = String(word || '').trim().replace(/\s+/g, ' ');
+  const key = normalizeWordKey(clean);
+  if (!key) return getRecentLookups();
+  const prev = getRecentLookups().filter((r) => normalizeWordKey(r?.word) !== key);
+  const next = [
+    { word: clean, vietnamese: String(vietnamese || '').trim().slice(0, 90), at: Date.now() },
+    ...prev,
+  ].slice(0, 20);
+  writeJson(STORAGE_KEYS.RECENT_LOOKUPS, next);
+  return next;
+}
+
+export function clearRecentLookups() {
+  writeJson(STORAGE_KEYS.RECENT_LOOKUPS, []);
+  return [];
+}
+

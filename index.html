@@ -30,6 +30,12 @@
       </div>
       <div class="topbar-right">
         <span id="streakBadge" class="streak-chip hidden" title="Daily study streak">🔥 0d</span>
+        <button id="topLookupBtn" type="button" class="top-icon-btn" aria-label="Look up word or phrase" title="Look up word">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="11" cy="11" r="7.5"></circle>
+            <line x1="20" y1="20" x2="16.5" y2="16.5"></line>
+          </svg>
+        </button>
         <button id="topSyncBtn" type="button" class="top-icon-btn" aria-label="Sync with Chrome Extension" title="Sync now">
           <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
             <polyline points="23 4 23 10 17 10"></polyline>
@@ -51,6 +57,7 @@
       <section id="viewToday" class="tab-view active" aria-label="Today"></section>
       <section id="viewPractice" class="tab-view" aria-label="Practice"></section>
       <section id="viewVocab" class="tab-view" aria-label="Vocabulary"></section>
+      <section id="viewPdf" class="tab-view" aria-label="PDF Reader"></section>
       <section id="viewSync" class="tab-view" aria-label="Sync and Settings"></section>
     </main>
 
@@ -85,6 +92,18 @@
           </svg>
         </span>
         <span class="tabbar-label">Vocab</span>
+      </button>
+
+      <button type="button" class="tabbar-item" data-tab="pdf" role="tab" aria-selected="false">
+        <span class="tabbar-icon">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+            <polyline points="14 2 14 8 20 8"></polyline>
+            <line x1="16" y1="13" x2="8" y2="13"></line>
+            <line x1="16" y1="17" x2="8" y2="17"></line>
+          </svg>
+        </span>
+        <span class="tabbar-label">PDF</span>
       </button>
 
       <button type="button" class="tabbar-item" data-tab="sync" role="tab" aria-selected="false">
@@ -196,6 +215,53 @@
         <button type="submit" class="btn-primary-lg">Save</button>
       </div>
     </form>
+  </div>
+
+  <!-- Slide-Up iOS Bottom Sheet: Instant Word & Phrase Lookup -->
+  <div id="lookupSheetBackdrop" class="sheet-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="lookupSheetTitle">
+    <div id="lookupSheet" class="ios-sheet lookup-sheet">
+      <div id="lookupSheetHandle" class="sheet-handle"></div>
+      <div id="lookupSheetHeader" class="sheet-header">
+        <div class="lookup-sheet-head-left">
+          <button id="lookupBackBtn" type="button" class="lookup-back-btn hidden" aria-label="Previous word">← Back</button>
+          <h2 id="lookupSheetTitle" class="sheet-title">Look Up Word</h2>
+        </div>
+        <button id="closeLookupSheetBtn" type="button" class="sheet-close" aria-label="Close">✕</button>
+      </div>
+
+      <form id="lookupSearchForm" class="lookup-search-bar">
+        <div class="quick-lookup-form">
+          <div class="quick-lookup-input-wrap">
+            <span class="quick-lookup-icon" aria-hidden="true">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="11" cy="11" r="7.5"></circle>
+                <line x1="20" y1="20" x2="16.5" y2="16.5"></line>
+              </svg>
+            </span>
+            <input id="lookupQueryInput" type="search" enterkeyhint="search" class="ios-input quick-lookup-input" placeholder="Type any English word or phrase…" autocomplete="off" autocorrect="off" spellcheck="false" />
+            <button id="lookupClearInputBtn" type="button" class="lookup-clear-btn hidden" aria-label="Clear">✕</button>
+          </div>
+          <button type="submit" class="quick-lookup-go">Look Up</button>
+        </div>
+        <div class="lookup-search-sub">
+          <button id="lookupCtxToggleBtn" type="button" class="btn-link-muted">+ Context</button>
+          <span style="font-size:11.5px;color:var(--text-faint);">EN ↔ VI + US Audio</span>
+        </div>
+        <div id="lookupCtxWrap" class="hidden">
+          <input id="lookupCtxInput" type="text" class="ios-input" placeholder="Optional: paste sentence where you saw it…" />
+        </div>
+      </form>
+
+      <div id="lookupSheetBody" class="sheet-body"></div>
+
+      <div id="lookupSheetFooter" class="sheet-footer lookup-footer-col hidden">
+        <select id="lookupBookSelect" class="ios-select lookup-book-sel" aria-label="Save word to Book or Album"></select>
+        <div class="lookup-footer-row">
+          <button id="lookupSaveBtn" type="button" class="btn-primary-lg" style="flex:1;">+ Save Word</button>
+          <button id="lookupEditSavedBtn" type="button" class="btn-outline-sm hidden">Edit</button>
+        </div>
+      </div>
+    </div>
   </div>
 
   <!-- Hidden file input for manual JSON import -->

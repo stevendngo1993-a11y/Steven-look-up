@@ -6,6 +6,7 @@ import {
   deleteWord,
   getCollections,
   getDailyFocus,
+  getRecentLookups,
   getSettings,
   getStudyStats,
   getSyncMeta,
@@ -30,10 +31,13 @@ import {
   resolveAiProvider,
   speakUsText,
 } from './ai-services.js';
+import { createIosPdfReader } from './pdf-reader.js';
+import { createIosLookupSheet } from './lookup-sheet.js';
 
 const topbarTitle = document.getElementById('topbarTitle');
 const topbarSub = document.getElementById('topbarSub');
 const streakBadge = document.getElementById('streakBadge');
+const topLookupBtn = document.getElementById('topLookupBtn');
 const topSyncBtn = document.getElementById('topSyncBtn');
 const topAddBtn = document.getElementById('topAddBtn');
 const practiceTabBadge = document.getElementById('practiceTabBadge');
@@ -42,6 +46,7 @@ const themeColorMeta = document.getElementById('themeColorMeta');
 const tabButtons = document.querySelectorAll('.tabbar-item');
 const viewToday = document.getElementById('viewToday');
 const viewPractice = document.getElementById('viewPractice');
+const viewPdf = document.getElementById('viewPdf');
 const viewVocab = document.getElementById('viewVocab');
 const viewSync = document.getElementById('viewSync');
 
@@ -414,6 +419,7 @@ function updateHeaderChrome() {
   const titles = {
     today: 'Today',
     practice: practiceSubTab === 'flashcards' ? 'Flashcards' : 'AI Coach',
+    pdf: 'PDF Reader',
     vocab: `Vocabulary (${vocabulary.length})`,
     sync: 'Sync & Settings',
   };
@@ -482,23 +488,75 @@ function renderTodayView() {
     `
     : '';
 
+  const recents = getRecentLookups().slice(0, 6);
+  const quickLookupHtml = `
+    <div class="quick-lookup-card">
+      <form id="todayLookupForm" class="quick-lookup-form">
+        <div class="quick-lookup-input-wrap">
+          <span class="quick-lookup-icon" aria-hidden="true">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="11" cy="11" r="7.5"></circle>
+              <line x1="20" y1="20" x2="16.5" y2="16.5"></line>
+            </svg>
+          </span>
+          <input id="todayLookupInput" type="search" enterkeyhint="search" class="ios-input quick-lookup-input" placeholder="Look up any word or phrase…" autocomplete="off" autocorrect="off" spellcheck="false" />
+        </div>
+        <button type="submit" class="quick-lookup-go">Look Up</button>
+      </form>
+      ${
+        recents.length > 0
+          ? `<div class="quick-lookup-recents">
+              <span class="quick-lookup-recents-lbl">Recent:</span>
+              ${recents
+                .map(
+                  (r) =>
+                    `<button type="button" class="chip" data-today-lookup="${escapeHtml(r.word)}">${escapeHtml(r.word)}</button>`
+                )
+                .join('')}
+            </div>`
+          : ''
+      }
+    </div>
+  `;
+
+  function wireTodayQuickLookup() {
+    document.getElementById('todayLookupForm')?.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const inp = document.getElementById('todayLookupInput');
+      const q = String(inp?.value || '').trim();
+      if (inp) {
+        inp.value = '';
+        inp.blur();
+      }
+      iosLookupSheet.open(q);
+    });
+    viewToday.querySelectorAll('button[data-today-lookup]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        iosLookupSheet.open(btn.dataset.todayLookup || '');
+      });
+    });
+  }
+
   if (total === 0) {
     viewToday.innerHTML = `
+      ${quickLookupHtml}
       ${syncNudgeHtml}
       <div class="empty-card">
         <div class="empty-title">Your mobile vocab coach is ready</div>
         <div class="empty-desc">
-          Sync your saved words from the <strong>Steven-Look-up</strong> Chrome extension, or tap <strong>+</strong> above to add your first word on the go.
+          Look up any English word above, sync saved words from <strong>Steven-Look-up</strong>, or tap <strong>+</strong> to add your first word.
         </div>
         <button type="button" id="todayEmptyAddBtn" class="btn-primary-lg" style="margin-top:6px;">+ Add First Word</button>
       </div>
     `;
+    wireTodayQuickLookup();
     document.getElementById('todayConnectSyncBtn')?.addEventListener('click', () => switchTab('sync'));
     document.getElementById('todayEmptyAddBtn')?.addEventListener('click', () => openWordSheet(null));
     return;
   }
 
   viewToday.innerHTML = `
+    ${quickLookupHtml}
     <div class="hero-review-card">
       <div class="hero-top">
         <div>
@@ -588,6 +646,7 @@ function renderTodayView() {
     ${syncNudgeHtml}
   `;
 
+  wireTodayQuickLookup();
   document.getElementById('todayConnectSyncBtn')?.addEventListener('click', () => switchTab('sync'));
   document.getElementById('todayStartReviewBtn')?.addEventListener('click', () => {
     practiceSubTab = 'flashcards';
@@ -1596,9 +1655,9 @@ function renderVocabView() {
 
   const listHtml =
     vocabulary.length === 0
-      ? `<div class="empty-card"><div class="empty-title">No saved words yet</div><div class="empty-desc">Sync from Chrome or tap <strong>+</strong> above to add words.</div></div>`
+      ? `<div class="empty-card"><div class="empty-title">No saved words yet</div><div class="empty-desc">Sync from Chrome, tap <strong>🔍</strong> above to look up a word, or tap <strong>+</strong> to add words.</div>${vocabSearch.trim() ? `<button type="button" id="vocabLookupQueryBtn" class="btn-primary-lg" style="margin-top:6px;">🔍 Look up “${escapeHtml(vocabSearch.trim())}”</button>` : ''}</div>`
       : filtered.length === 0
-        ? `<div class="empty-card"><div class="empty-title">${activeCol ? `No words in "${escapeHtml(activeCol.name)}"` : 'No matching words'}</div><div class="empty-desc">${activeCol ? 'Tap <strong>+ Word</strong> above to add words to this book/album, or edit existing words to assign them here.' : 'Try a different search, book/album, or tag filter.'}</div></div>`
+        ? `<div class="empty-card"><div class="empty-title">${activeCol ? `No words in "${escapeHtml(activeCol.name)}"` : 'No matching words'}</div><div class="empty-desc">${activeCol ? 'Tap <strong>+ Word</strong> above to add words to this book/album, or edit existing words to assign them here.' : 'Try a different search, book/album, or tag filter.'}</div>${vocabSearch.trim() ? `<button type="button" id="vocabLookupQueryBtn" class="btn-primary-lg" style="margin-top:6px;">🔍 Look up “${escapeHtml(vocabSearch.trim())}”</button>` : ''}</div>`
         : filtered
             .map((item) => {
               const mastery = item.mastery || 'new';
@@ -1701,6 +1760,9 @@ function renderVocabView() {
     </div>
   `;
 
+  document.getElementById('vocabLookupQueryBtn')?.addEventListener('click', () => {
+    iosLookupSheet.open(vocabSearch.trim());
+  });
   document.getElementById('vocabNewColBtn')?.addEventListener('click', () => {
     openCollectionSheet(null);
   });
@@ -2382,10 +2444,50 @@ deleteCollectionSheetBtn?.addEventListener('click', () => {
 
 /* ---------------- Navigation & Boot ---------------- */
 
+const iosPdfReader = createIosPdfReader(viewPdf, {
+  getSettings: () => settings,
+  getVocabulary: () => vocabulary,
+  getCollections: () => collections,
+  saveWord: (payload) => {
+    saveWord(payload);
+    refreshLocalState();
+    scheduleAutoSync();
+  },
+  createCollection: (payload) => {
+    const res = saveCollection(payload);
+    refreshLocalState();
+    scheduleAutoSync();
+    return res?.collection || null;
+  },
+  showToast,
+});
+
+const iosLookupSheet = createIosLookupSheet({
+  getSettings: () => settings,
+  getVocabulary: () => vocabulary,
+  getCollections: () => collections,
+  setActiveCollectionId: (id) => {
+    settings = updateSettings({ activeCollectionId: id || '' });
+  },
+  saveWord: (payload) => {
+    saveWord(payload);
+    refreshLocalState();
+    renderActiveView();
+    scheduleAutoSync();
+  },
+  openEditWord: (item) => openWordSheet(item),
+  openSyncSettings: () => switchTab('sync'),
+  onRecentChange: () => {
+    if (activeTab === 'today') renderTodayView();
+  },
+  showToast,
+});
+
 function renderActiveView() {
   updateHeaderChrome();
   if (activeTab === 'today') renderTodayView();
   else if (activeTab === 'practice') renderPracticeView();
+  else if (activeTab === 'pdf') iosPdfReader.render();
   else if (activeTab === 'vocab') renderVocabView();
   else if (activeTab === 'sync') renderSyncView();
 }
@@ -2399,6 +2501,7 @@ function switchTab(next) {
   });
   viewToday.classList.toggle('active', activeTab === 'today');
   viewPractice.classList.toggle('active', activeTab === 'practice');
+  viewPdf.classList.toggle('active', activeTab === 'pdf');
   viewVocab.classList.toggle('active', activeTab === 'vocab');
   viewSync.classList.toggle('active', activeTab === 'sync');
 
@@ -2413,6 +2516,7 @@ tabButtons.forEach((btn) => {
   btn.addEventListener('click', () => switchTab(btn.dataset.tab));
 });
 
+topLookupBtn?.addEventListener('click', () => iosLookupSheet.open());
 topSyncBtn.addEventListener('click', () => runSyncNow({ silent: false }));
 
 document.addEventListener('visibilitychange', () => {

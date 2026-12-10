@@ -1,4 +1,4 @@
-const CACHE_NAME = 'steven-vocab-ios-v1.8.0';
+const CACHE_NAME = 'steven-vocab-ios-v2.1.0';
 const APP_SHELL = [
   './',
   './index.html',
@@ -7,6 +7,10 @@ const APP_SHELL = [
   './store.js',
   './gist-sync.js',
   './ai-services.js',
+  './lookup-sheet.js',
+  './pdf-reader.js',
+  './pdf.min.mjs',
+  './pdf.worker.min.mjs',
   './app.js',
   './apple-touch-icon.png',
   './icon-192.png',

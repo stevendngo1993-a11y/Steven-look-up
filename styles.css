@@ -259,8 +259,8 @@ textarea {
   max-width: 520px;
   z-index: 35;
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  padding: 7px 6px calc(7px + var(--safe-bottom));
+  grid-template-columns: repeat(5, 1fr);
+  padding: 7px 4px calc(7px + var(--safe-bottom));
   background: var(--glass);
   backdrop-filter: blur(24px);
   -webkit-backdrop-filter: blur(24px);
@@ -1355,11 +1355,684 @@ body.theme-dark .ios-toast {
 .ios-col-badge {
   border: 1px solid var(--sky-border);
   background: var(--sky-bg);
-  color: var(--sky-label);
+  color: var(--sky-text);
   font-size: 11.5px;
   font-weight: 750;
   padding: 3px 10px;
   border-radius: 999px;
   cursor: pointer;
 }
+
+/* v2.0.0 Built-in Offline PDF Reader */
+.pdf-ios-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.pdf-ios-toolbar {
+  padding: 12px;
+  gap: 9px;
+}
+
+.pdf-ios-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.pdf-ios-title {
+  flex: 1;
+  min-width: 110px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text-strong);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: right;
+}
+
+.pdf-ios-nav {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.pdf-ios-page-in {
+  width: 54px;
+  min-height: 32px;
+  padding: 3px 6px;
+  border-radius: 9px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface-subtle);
+  color: var(--text);
+  font-size: 16px;
+  font-weight: 700;
+  text-align: center;
+}
+
+.pdf-ios-page-of {
+  font-size: 12.5px;
+  font-weight: 650;
+  color: var(--text-muted);
+}
+
+.pdf-ios-book-sel {
+  flex: 1;
+  min-height: 36px;
+  padding: 6px 10px;
+  font-size: 14px;
+}
+
+.pdf-ios-lib-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.pdf-ios-lib-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 13px;
+  border: 1px solid var(--border);
+  background: var(--surface-subtle);
+  cursor: pointer;
+}
+
+.pdf-ios-lib-item.active {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.pdf-ios-lib-name {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--text-strong);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pdf-ios-lib-meta {
+  font-size: 11.5px;
+  color: var(--text-muted);
+  margin-top: 2px;
+}
+
+.pdf-ios-del {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text-muted);
+  font-size: 13px;
+  font-weight: 700;
+  flex-shrink: 0;
+  cursor: pointer;
+}
+
+.pdf-ios-loading {
+  text-align: center;
+  padding: 26px 16px;
+  font-size: 14px;
+  font-weight: 650;
+  color: var(--text-muted);
+}
+
+.pdf-ios-pages {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  padding-bottom: 12px;
+}
+
+.pdf-ios-page-wrap {
+  position: relative;
+  background: #ffffff;
+  border-radius: 8px;
+  box-shadow: 0 4px 16px rgba(15, 23, 42, 0.14);
+  overflow: hidden;
+  flex-shrink: 0;
+}
+
+.pdf-ios-page-wrap canvas {
+  display: block;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+body.theme-dark .pdf-ios-page-wrap canvas {
+  filter: invert(0.88) hue-rotate(180deg) contrast(0.95);
+}
+
+.pdf-ios-badge {
+  position: absolute;
+  top: 6px;
+  right: 8px;
+  z-index: 4;
+  font-size: 10.5px;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.65);
+  color: #ffffff;
+  pointer-events: none;
+}
+
+/* Official PDF.js v4 TextLayer alignment */
+.pdf-ios-page-wrap .textLayer {
+  position: absolute;
+  text-align: initial;
+  inset: 0;
+  overflow: clip;
+  opacity: 1;
+  line-height: 1;
+  -webkit-text-size-adjust: none;
+  text-size-adjust: none;
+  forced-color-adjust: none;
+  transform-origin: 0 0;
+  z-index: 2;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.pdf-ios-page-wrap .textLayer :is(span, br) {
+  color: transparent;
+  position: absolute;
+  white-space: pre;
+  cursor: text;
+  transform-origin: 0% 0%;
+}
+
+.pdf-ios-page-wrap .textLayer span.markedContent {
+  top: 0;
+  height: 0;
+}
+
+.pdf-ios-page-wrap .textLayer .endOfContent {
+  display: block;
+  position: absolute;
+  inset: 100% 0 0;
+  z-index: -1;
+  cursor: default;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.pdf-ios-page-wrap .textLayer ::selection {
+  background: rgba(245, 158, 11, 0.34);
+}
+
+/* PDF Lookup Bottom Sheet Cards */
+.pdf-lookup-sheet {
+  max-height: 78dvh;
+}
+
+.pdf-card-block {
+  border-radius: 13px;
+  padding: 10px 12px;
+  font-size: 13.5px;
+  line-height: 1.45;
+  margin-bottom: 8px;
+  border: 1px solid var(--border);
+}
+
+.pdf-card-block.amber {
+  background: var(--ai-bg);
+  border-color: var(--ai-border);
+  color: var(--text-body);
+}
+
+.pdf-card-block.sky {
+  background: var(--sky-bg);
+  border-color: var(--sky-border);
+  color: var(--text-body);
+}
+
+.pdf-card-block.emerald {
+  background: var(--vi-bg);
+  border-color: var(--vi-border);
+  color: var(--vi-text);
+}
+
+.pdf-card-lbl {
+  font-size: 10.5px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  margin-bottom: 3px;
+  opacity: 0.85;
+}
+
+/* v2.1.0 Quick Word & Phrase Lookup */
+.quick-lookup-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 18px;
+  padding: 12px 13px;
+  box-shadow: var(--shadow-card);
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.quick-lookup-form {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.quick-lookup-input-wrap {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+}
+
+.quick-lookup-icon {
+  position: absolute;
+  left: 11px;
+  color: var(--text-muted);
+  pointer-events: none;
+  display: inline-flex;
+  align-items: center;
+}
+
+.quick-lookup-input {
+  padding-left: 34px;
+  padding-right: 32px;
+  min-height: 42px;
+}
+
+.quick-lookup-go {
+  min-height: 42px;
+  padding: 0 15px;
+  border-radius: 12px;
+  border: none;
+  background: var(--accent);
+  color: #ffffff;
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.quick-lookup-go:active {
+  transform: scale(0.97);
+}
+
+.quick-lookup-recents {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.quick-lookup-recents::-webkit-scrollbar {
+  display: none;
+}
+
+.quick-lookup-recents-lbl {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--text-muted);
+  flex-shrink: 0;
+}
+
+/* Lookup Slide-Up Sheet */
+.lookup-sheet {
+  height: 86dvh;
+  max-height: 86dvh;
+}
+
+.lookup-sheet-head-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.lookup-back-btn {
+  min-height: 30px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface-subtle);
+  color: var(--text-strong);
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.lookup-search-bar {
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.lookup-clear-btn {
+  position: absolute;
+  right: 8px;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  border: none;
+  background: var(--surface-muted);
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.lookup-search-sub {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.btn-link-muted {
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 650;
+  cursor: pointer;
+  padding: 2px 4px;
+}
+
+.btn-link-accent {
+  border: none;
+  background: transparent;
+  color: var(--accent-text);
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+  padding: 2px 0;
+}
+
+.lookup-word-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  padding-bottom: 4px;
+}
+
+.lookup-word-meta {
+  min-width: 0;
+  flex: 1;
+}
+
+.lookup-word-title-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+
+.lookup-word-text {
+  font-size: 22px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  color: var(--text);
+  line-height: 1.18;
+  word-break: break-word;
+}
+
+.lookup-word-sub {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 4px;
+}
+
+.lookup-pos-text {
+  font-size: 12px;
+  font-weight: 650;
+  color: var(--text-muted);
+  font-style: italic;
+}
+
+.lookup-word-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.lookup-card-text {
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.lookup-vi-main {
+  font-size: 15px;
+  font-weight: 750;
+  line-height: 1.38;
+}
+
+.lookup-vi-sub {
+  font-size: 13px;
+  margin-top: 4px;
+  opacity: 0.92;
+  line-height: 1.45;
+}
+
+.lookup-chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.lookup-example-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 8px;
+  padding-top: 7px;
+  border-top: 1px dashed var(--ai-border);
+}
+
+.lookup-example-text {
+  font-size: 13px;
+  font-style: italic;
+  opacity: 0.92;
+  line-height: 1.45;
+}
+
+.lookup-mini-speak {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  border: 1px solid var(--ai-border);
+  background: var(--surface);
+  font-size: 13px;
+  flex-shrink: 0;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.lookup-chain-word {
+  border-radius: 4px;
+  cursor: pointer;
+  transition: background 0.12s ease;
+}
+
+.lookup-chain-word:active {
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}
+
+.lookup-extra-box {
+  background: var(--surface-subtle);
+  border: 1px solid var(--border);
+  border-radius: 13px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.lookup-extra-item {
+  font-size: 13px;
+  color: var(--text-body);
+  line-height: 1.45;
+}
+
+.lookup-pos-tag {
+  display: inline-block;
+  font-size: 10.5px;
+  font-weight: 750;
+  color: var(--text-muted);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 1px 7px;
+  margin-right: 5px;
+}
+
+.lookup-status-pill {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-muted);
+  padding: 6px 2px;
+}
+
+.lookup-provider-note {
+  font-size: 11.5px;
+  color: var(--text-muted);
+  text-align: center;
+  padding-top: 2px;
+}
+
+.lookup-ai-nudge {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  padding: 9px 11px;
+  border-radius: 12px;
+  background: var(--surface-subtle);
+  border: 1px solid var(--border);
+  font-size: 12.5px;
+  color: var(--text-muted);
+}
+
+.lookup-empty {
+  text-align: center;
+  padding: 28px 14px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 7px;
+}
+
+.lookup-empty-icon {
+  font-size: 32px;
+}
+
+.lookup-empty-title {
+  font-size: 16px;
+  font-weight: 750;
+  color: var(--text-strong);
+}
+
+.lookup-empty-desc {
+  font-size: 13px;
+  color: var(--text-muted);
+  max-width: 310px;
+  line-height: 1.45;
+}
+
+.lookup-recent-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 4px;
+}
+
+.lookup-recent-list {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.lookup-recent-row {
+  width: 100%;
+  text-align: left;
+  border: 1px solid var(--border);
+  background: var(--surface-subtle);
+  color: var(--text);
+  border-radius: 12px;
+  padding: 10px 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  cursor: pointer;
+}
+
+.lookup-recent-row:active {
+  background: var(--accent-soft);
+}
+
+.lookup-recent-word {
+  font-size: 14.5px;
+  font-weight: 700;
+  color: var(--text-strong);
+  flex-shrink: 0;
+}
+
+.lookup-recent-vi {
+  font-size: 12.5px;
+  color: var(--text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: right;
+}
+
+.lookup-footer-col {
+  flex-direction: column;
+  gap: 8px;
+}
+
+.lookup-footer-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+}
+
+.lookup-book-sel {
+  min-height: 38px;
+  padding: 6px 10px;
+  font-size: 14px;
+}
+
+
 
